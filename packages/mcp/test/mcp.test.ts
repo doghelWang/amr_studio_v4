@@ -7,6 +7,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { createServer } from '../src/server';
+import { Workspace } from '../src/workspace';
+import { FsStore, nodeHost } from '../src/node-host';
 
 const REFS = ['diff-2lidar', 'modelset', 'mq-q3', 'mq-q3-actuator'].map((f) => join(process.cwd(), 'fixtures', `${f}.cmodel`));
 const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
@@ -25,7 +27,9 @@ async function call(name: string, args: Record<string, unknown> = {}): Promise<[
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'amr-ws-'));
-  const { server } = await createServer({ workspace: root, builtinReferences: REFS });
+  const ws = new Workspace(new FsStore(root), nodeHost(REFS));
+  await ws.init();
+  const server = createServer(ws);
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
   client = new Client({ name: 'test', version: '1' });

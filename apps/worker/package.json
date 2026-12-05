@@ -8,6 +8,7 @@
     "./worker": "./src/worker.ts"
   },
   "dependencies": {
-    "@amr/core": "*"
+    "@amr/core": "*", "@amr/mcp": "*",
+    "@cfworker/json-schema": "^4.1.8"
   }
 }

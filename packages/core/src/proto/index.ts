@@ -1,24 +1,37 @@
-import protobuf from 'protobufjs/light.js';
+/**
+ * Encoders/decoders for the three model files, generated ahead of time from proto/*.proto
+ * (scripts/gen-schema.mjs). Static code: no run-time code generation, so the same codec runs in Node,
+ * the browser and Cloudflare Workers.
+ */
+import protobuf from 'protobufjs/minimal.js';
 import Long from 'long';
-import schema from './schema.json';
+import { AMR_MODEL_NSP } from './generated/comp.js';
+import { MODEL_DES } from './generated/func.js';
+import { MODEL_ABI } from './generated/abi.js';
 import type { ModuleInfo, RobotDescription } from './types';
 
 // 64-bit fields must survive a round trip exactly, in the browser as well as in Node.
 protobuf.util.Long = Long as never;
 protobuf.configure();
 
-const root = (j: unknown) => protobuf.Root.fromJSON(j as protobuf.INamespace);
-export const CompType = root(schema.comp).lookupType('AMR_MODEL_NSP.Message_Module_Info');
-export const ComponentType = root(schema.comp).lookupType('AMR_MODEL_NSP.Message_Module_Componets');
-const funcRoot = root(schema.func);
-export const FuncType = funcRoot.lookupType('MODEL_DES.Robot_Description');
-export const FuncFunctionType = funcRoot.lookupType('MODEL_DES.Robot_Function');
-export const FuncChildType = funcRoot.lookupType('MODEL_DES.Robot_Child_Function');
-export const FuncCommonAttrType = funcRoot.lookupType('MODEL_DES.Message_CommonAttr');
-export const AbiType = root(schema.abi).lookupType('MODEL_ABI.Controller_Ability');
+/** The part of a generated message class the core uses. */
+export interface MessageType {
+  decode(bytes: Uint8Array): unknown;
+  encode(message: unknown): { finish(): Uint8Array };
+  create(properties?: unknown): unknown;
+  fromObject(object: unknown): unknown;
+  toObject(message: unknown, options?: Record<string, unknown>): Record<string, unknown>;
+}
+export const CompType: MessageType = AMR_MODEL_NSP.Message_Module_Info;
+export const ComponentType: MessageType = AMR_MODEL_NSP.Message_Module_Componets;
+export const FuncType: MessageType = MODEL_DES.Robot_Description;
+export const FuncFunctionType: MessageType = MODEL_DES.Robot_Function;
+export const FuncChildType: MessageType = MODEL_DES.Robot_Child_Function;
+export const FuncCommonAttrType: MessageType = MODEL_DES.Message_CommonAttr;
+export const AbiType: MessageType = MODEL_ABI.Controller_Ability;
 
 export type FileKind = 'comp' | 'func' | 'abi';
-const TYPES: Record<FileKind, protobuf.Type> = { comp: CompType, func: FuncType, abi: AbiType };
+const TYPES: Record<FileKind, MessageType> = { comp: CompType, func: FuncType, abi: AbiType };
 
 export function decode(kind: 'comp', bytes: Uint8Array): ModuleInfo;
 export function decode(kind: 'func', bytes: Uint8Array): RobotDescription;
@@ -28,10 +41,10 @@ export function decode(kind: FileKind, bytes: Uint8Array): unknown {
   return TYPES[kind].decode(bytes);
 }
 export function encode(kind: FileKind, message: unknown): Uint8Array {
-  return TYPES[kind].encode(message as protobuf.Message).finish();
+  return TYPES[kind].encode(message).finish();
 }
 /** Plain-object form (enums as names, 64-bit as strings) for display, diff and JSON export. */
 export function toPlain(kind: FileKind, message: unknown): Record<string, unknown> {
-  return TYPES[kind].toObject(message as protobuf.Message, { enums: String, longs: String, bytes: String, defaults: false, oneofs: false });
+  return TYPES[kind].toObject(message, { enums: String, longs: String, bytes: String, defaults: false, oneofs: false });
 }
 export * from './types';

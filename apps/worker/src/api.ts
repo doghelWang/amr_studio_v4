@@ -17,9 +17,14 @@ export interface Env {
   AMR_PROJECTS: KV;
   ASSETS?: { fetch(request: Request): Promise<Response> };
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
+  /** Secret that enables the remote MCP endpoint (/mcp). */
+  AMR_MCP_TOKEN?: string;
 }
 
-export const VERSION = '5.0.0';
+/** Called after a project is stored, so other parts of the Worker can follow (the MCP workspace). */
+export type OnSaved = (name: string, bytes: Uint8Array) => Promise<void>;
+
+export const VERSION = '5.1.0';
 const PREFIX = 'cmodel:';
 const MAX_BYTES = 20 * 1024 * 1024;
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._()\-]{0,79}$/u;
@@ -30,7 +35,7 @@ export const fail = (status: number, error: string, detail?: string): Response =
 
 interface Meta { modules?: number; bytes: number; savedAt: string }
 
-export async function handleApi(request: Request, env: Env): Promise<Response> {
+export async function handleApi(request: Request, env: Env, onSaved?: OnSaved): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '');
   const method = request.method;
@@ -82,6 +87,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       const count = Number(request.headers.get('x-amr-modules'));
       const meta: Meta = { modules: Number.isInteger(count) && count >= 0 ? count : undefined, bytes: data.byteLength, savedAt: new Date().toISOString() };
       await env.AMR_PROJECTS.put(key, data, { metadata: meta });
+      await onSaved?.(name, new Uint8Array(data));
       return json({ name, ...meta });
     }
     if (method === 'DELETE') {

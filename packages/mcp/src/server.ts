@@ -2,8 +2,6 @@
  * AMR Studio MCP server: tools for building, inspecting and checking .cmodel files through @amr/core.
  * Transport-independent: main.ts serves it over stdio; tests use the SDK's in-memory transport.
  */
-import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import YAML from 'yaml';
 import { z } from 'zod';
@@ -12,8 +10,7 @@ import {
   modules, nameOf, openCmodel, portLabel, productOf, reviewList, rows, RULES, slots, subTypeOf, validate, vendorOf, checkShape,
   type AmrSpec, type Level, type Op, type Project, type Provenance, type Source,
 } from '@amr/core';
-import { Workspace } from './workspace.js';
-import { startStudio, type Studio } from './studio.js';
+import type { Workspace } from './workspace.js';
 
 export const SERVER_VERSION = '5.1.0';
 
@@ -79,17 +76,18 @@ function describe(p: Project, provenance: Provenance) {
 }
 
 export interface ServerOptions {
-  workspace?: string;
-  builtinReferences?: string[];
-  /** Folder with the built web UI, for open_in_studio. */
-  webDir?: string;
-  studioPort?: number;
+  /** Returns the address that opens a workspace model in AMR Studio (local viewer, or the Worker's own UI). */
+  studioUrl?: (model: string) => Promise<string>;
+  /** Where the server runs, for describe_model. */
+  runtime?: string;
+  /** JSON Schema validator for the SDK (the Worker passes one that needs no run-time code generation). */
+  jsonSchemaValidator?: ConstructorParameters<typeof McpServer>[1] extends infer O ? O extends { jsonSchemaValidator?: infer V } ? V : never : never;
 }
 
-export async function createServer(opts: ServerOptions = {}): Promise<{ server: McpServer; ws: Workspace }> {
-  const ws = new Workspace(opts.workspace, opts.builtinReferences ?? []);
-  await ws.init();
+/** Build the MCP server on an initialised workspace. */
+export function createServer(ws: Workspace, opts: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: 'amr-studio', version: SERVER_VERSION }, {
+    ...(opts.jsonSchemaValidator ? { jsonSchemaValidator: opts.jsonSchemaValidator } : {}),
     instructions: [
       'AMR Studio builds and checks AGV/AMR model files (.cmodel) in the workspace on this computer.',
       'Workflow: interview (prompt new_amr) → search_catalog / get_template → write a spec → check_spec → show the user the plan and every assumed value → apply_spec → validate → fix with edit_model → save_model.',
@@ -97,21 +95,22 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     ].join('\n'),
   });
   const cur = () => ws.require();
+  const basename = (p: string) => p.split(/[\\/]/).pop()!.replace(/\.cmodel$/i, '');
 
   /* ───────── workspace ───────── */
 
   server.registerTool('list_models', {
     title: 'List models', description: 'Models in the workspace with module count, errors, warnings, revisions and last change.',
     inputSchema: {}, annotations: { readOnlyHint: true },
-  }, guard(() => ok(`${ws.list().length} model(s) in ${ws.root}`, ws.list())));
+  }, guard(async () => { const l = await ws.list(); return ok(`${l.length} model(s) in ${ws.root}`, l); }));
 
   server.registerTool('open_model', {
     title: 'Open model',
     description: 'Open a model by workspace name, reference name or file path. A file outside the workspace is imported as a new workspace model; the original file is never changed.',
     inputSchema: { model: z.string().describe('workspace model name, reference name, or path to a .cmodel'), as: z.string().optional().describe('name for the imported copy') },
-  }, guard(({ model, as }: { model: string; as?: string }) => {
-    const r = ws.open(model, as);
-    const c = cur();
+  }, guard(async ({ model, as }: { model: string; as?: string }) => {
+    const r = await ws.open(model, as);
+    const c = await cur();
     return ok(`Opened ${r.name}${r.imported ? ' (imported into the workspace)' : ''}`, counts(c.project, c.provenance));
   }));
 
@@ -119,12 +118,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     title: 'New model',
     description: 'Create an empty model. base "blank" uses the built-in empty model; a reference name starts from that vendor model with its modules and functions cleared (keeps its capability library and format — preferred).',
     inputSchema: { name: z.string(), base: z.string().default('blank').describe('"blank" or a reference model name (see list_references)') },
-  }, guard(({ name, base }: { name: string; base: string }) => {
-    if (existsSync(join(ws.modelDir(name), `${name}.cmodel`))) throw new Error(`A model named "${name}" already exists`);
+  }, guard(async ({ name, base }: { name: string; base: string }) => {
+    if (await ws.exists(name)) throw new Error(`A model named "${name}" already exists`);
     const spec: AmrSpec = { amr: name, base, ...(base !== 'blank' ? { clear: true } : {}), modules: [], links: [], functions: [] };
     const r = compileSpec(spec, ws.catalog);
     ws.current = { name, project: r.project, provenance: r.provenance, spec };
-    ws.commit('new_model', `empty model from ${base}`);
+    await ws.commit('new_model', `empty model from ${base}`);
     return ok(`Created ${name} from ${base}`, counts(r.project, r.provenance));
   }));
 
@@ -132,8 +131,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     title: 'Save model',
     description: 'Write report.md for the open model. With final: true it refuses while there are validation errors or assumed values the user has not confirmed (use confirm_values after the user agrees).',
     inputSchema: { final: z.boolean().default(false) },
-  }, guard(({ final }: { final: boolean }) => {
-    const c = cur();
+  }, guard(async ({ final }: { final: boolean }) => {
+    const c = await cur();
     const r = validate(c.project);
     const review = reviewList(c.project, c.provenance);
     const assumed = review.filter((x) => x.source === 'assumed');
@@ -141,27 +140,27 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
       return fail(`Not saved as final: ${r.errors} validation error(s), ${assumed.length} assumed value(s) not confirmed by the user.`);
     }
     const report = renderReport(c.name, c.project, c.provenance, final);
-    const path = ws.writeText(c.name, 'report.md', report);
-    const rev = ws.commit('save_model', final ? 'final' : 'saved');
-    return ok(`Saved ${c.name} (revision ${rev.rev}${final ? ', final' : ''}). Files: ${join(ws.modelDir(c.name), `${c.name}.cmodel`)}, ${path}`, counts(c.project, c.provenance));
+    const path = await ws.writeText(c.name, 'report.md', report);
+    const rev = await ws.commit('save_model', final ? 'final' : 'saved');
+    return ok(`Saved ${c.name} (revision ${rev.rev}${final ? ', final' : ''}). Files: ${ws.store.where(ws.file(c.name))}, ${path}`, counts(c.project, c.provenance));
   }));
 
   server.registerTool('export_model', {
     title: 'Export model', description: 'Copy the open model to a path outside the workspace (a folder or a file name). Never overwrites.',
     inputSchema: { path: z.string() },
-  }, guard(({ path }: { path: string }) => ok(`Exported to ${ws.exportTo(path)}`)));
+  }, guard(async ({ path }: { path: string }) => ok(`Exported to ${await ws.exportTo(path)}`)));
 
   server.registerTool('undo', {
     title: 'Undo', description: 'Return the open model to its previous revision, byte for byte.', inputSchema: {},
-  }, guard(() => {
-    const r = ws.undo();
-    const c = cur();
+  }, guard(async () => {
+    const r = await ws.undo();
+    const c = await cur();
     return ok(`${r.summary}`, counts(c.project, c.provenance));
   }));
 
   server.registerTool('history', {
     title: 'History', description: 'Revisions of the open model with the tool call that made each.', inputSchema: {}, annotations: { readOnlyHint: true },
-  }, guard(() => ok(`History of ${cur().name}`, ws.history(cur().name))));
+  }, guard(async () => { const c = await cur(); return ok(`History of ${c.name}`, await ws.history(c.name)); }));
 
   /* ───────── knowledge ───────── */
 
@@ -171,21 +170,17 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     inputSchema: {}, annotations: { readOnlyHint: true },
   }, guard(() => {
     const refs = ws.catalog.references.map((r) => ({ name: r, modules: ws.catalog.entries.filter((e) => e.id.startsWith(`${r}::`)).length }));
-    return ok(`${refs.length} reference model(s); add more with add_reference or by copying .cmodel files into ${join(ws.root, 'references')}`, refs);
+    return ok(`${refs.length} reference model(s); add more with add_reference${ws.host.readExternal ? ` or by copying .cmodel files into ${ws.store.where('references')}` : ''}`, refs);
   }));
 
   server.registerTool('add_reference', {
-    title: 'Add reference', description: 'Copy a vendor .cmodel into the workspace references so its modules become templates.',
+    title: 'Add reference', description: 'Copy a vendor .cmodel (a file path, or a workspace model) into the workspace references so its modules become templates.',
     inputSchema: { path: z.string(), name: z.string().optional() },
-  }, guard(({ path, name }: { path: string; name?: string }) => {
-    const src = ws.resolveFile(path);
-    const target = join(ws.root, 'references', `${name ?? basename(src).replace(/\.cmodel$/i, '')}.cmodel`);
-    if (existsSync(target)) throw new Error(`${target} already exists`);
-    openCmodel(ws.readBytes(path));
-    mkdirSync(join(ws.root, 'references'), { recursive: true });
-    copyFileSync(src, target);
-    ws.loadReferences();
-    return ok(`Added ${basename(target)} as a reference`);
+  }, guard(async ({ path, name }: { path: string; name?: string }) => {
+    const src = await ws.readModel(path);
+    const refName = name ?? basename(src.name);
+    await ws.addReference(refName, src.bytes);
+    return ok(`Added ${refName} as a reference`);
   }));
 
   server.registerTool('search_catalog', {
@@ -222,8 +217,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     description: 'Function slots from the capability library of the open model (or of a reference / blank): variants, their parameters and which module types each module parameter accepts.',
     inputSchema: { slot: z.string().optional().describe('one slot for full detail; omit for the overview'), library: z.string().optional().describe('reference name or "blank"; default: open model') },
     annotations: { readOnlyHint: true },
-  }, guard(({ slot, library }: { slot?: string; library?: string }) => {
-    const p = library ? openCmodel(library === 'blank' ? ws.catalog.blank() : ws.readBytes(library)) : cur().project;
+  }, guard(async ({ slot, library }: { slot?: string; library?: string }) => {
+    const p = library ? openCmodel(library === 'blank' ? ws.catalog.blank() : (await ws.readModel(library)).bytes) : (await cur()).project;
     const all = slots(p);
     if (!slot) return ok(`${all.length} slot(s)`, all.map((s) => ({ slot: s.slot, desc: s.desc, repeatable: s.repeatable, instances: s.instances, variants: s.variants.map((v) => v.key) })));
     const s = all.find((x) => x.slot === slot);
@@ -233,15 +228,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
 
   /* ───────── build ───────── */
 
-  const baseBytes = (spec: AmrSpec): Uint8Array | undefined => (!spec.base || spec.base === 'blank' || ws.catalog.reference(spec.base) ? undefined : ws.readBytes(spec.base));
+  const baseBytes = async (spec: AmrSpec): Promise<Uint8Array | undefined> => (!spec.base || spec.base === 'blank' || ws.catalog.reference(spec.base) ? undefined : (await ws.readModel(spec.base)).bytes);
 
   server.registerTool('check_spec', {
     title: 'Check spec',
     description: 'Dry run: compile the spec without writing anything. Returns what would be built, validation findings, and values to confirm with the user (assumed, or still template defaults in poses, connected ports, chassis limits, required fields).',
     inputSchema: { spec: SpecInput }, annotations: { readOnlyHint: true },
-  }, guard(({ spec }: { spec: string | Record<string, unknown> }) => {
+  }, guard(async ({ spec }: { spec: string | Record<string, unknown> }) => {
     const s = parseSpec(spec);
-    const r = compileSpec(s, ws.catalog, baseBytes(s));
+    const r = compileSpec(s, ws.catalog, await baseBytes(s));
     return ok(`Spec ${s.amr} compiles`, {
       ...counts(r.project, r.provenance), added: r.added, derived: r.derived,
       findings: findingsOf(r.project, 'warning'), review: reviewList(r.project, r.provenance).slice(0, 150),
@@ -252,11 +247,11 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     title: 'Apply spec',
     description: 'Build the model described by the spec (from its base, so applying again gives the same result) and make it the open model. The spec is stored with the model; later edit_model calls are appended to it.',
     inputSchema: { spec: SpecInput },
-  }, guard(({ spec }: { spec: string | Record<string, unknown> }) => {
+  }, guard(async ({ spec }: { spec: string | Record<string, unknown> }) => {
     const s = parseSpec(spec);
-    const r = compileSpec(s, ws.catalog, baseBytes(s));
+    const r = compileSpec(s, ws.catalog, await baseBytes(s));
     ws.current = { name: s.amr, project: r.project, provenance: r.provenance, spec: s };
-    const rev = ws.commit('apply_spec', `${r.added.length} module(s), ${r.functions.length} function(s)`);
+    const rev = await ws.commit('apply_spec', `${r.added.length} module(s), ${r.functions.length} function(s)`);
     return ok(`Built ${s.amr} (revision ${rev.rev})`, { ...counts(r.project, r.provenance), derived: r.derived, findings: findingsOf(r.project, 'warning') });
   }));
 
@@ -265,8 +260,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     description: 'Describe the open model (or a given model) as a spec: modules with the parameters that differ from their templates, links, functions. Use it to start "like model X but…", then edit the spec and apply_spec.',
     inputSchema: { model: z.string().optional(), reference: z.string().optional().describe('use this reference model\'s modules as templates and it (cleared) as base — reproduces vendor files exactly') },
     annotations: { readOnlyHint: true },
-  }, guard(({ model, reference }: { model?: string; reference?: string }) => {
-    const p = model ? openCmodel(ws.readBytes(model), basename(model, '.cmodel')) : cur().project;
+  }, guard(async ({ model, reference }: { model?: string; reference?: string }) => {
+    const p = model ? openCmodel((await ws.readModel(model)).bytes, basename(model)) : (await cur()).project;
     const r = extractSpec(p, ws.catalog, { reference });
     return ok(`Spec for ${p.name}${r.notes.length ? ` (${r.notes.length} note(s): values a template cannot hold)` : ''}`, { spec: YAML.stringify(r.spec, { lineWidth: 0 }), notes: r.notes.slice(0, 80) });
   }));
@@ -282,9 +277,9 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
       'source: "spec" when the user stated the values, "assumed" when they are your proposal (they must then be confirmed).',
     ].join('\n'),
     inputSchema: { ops: z.array(OpSchema).min(1), source: z.enum(['spec', 'assumed']).default('spec') },
-  }, guard(({ ops: raw, source }: { ops: Record<string, unknown>[]; source: Source }) => {
+  }, guard(async ({ ops: raw, source }: { ops: Record<string, unknown>[]; source: Source }) => {
     const ops = raw as unknown as Op[];
-    const c = cur();
+    const c = await cur();
     const r = applyOps(c.project, ops, ws.catalog);
     for (const w of r.written) c.provenance[`${w.module}|${w.path}`] = { source, value: w.value };
     for (const op of ops) {
@@ -295,7 +290,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
       c.spec.edits = [...(c.spec.edits ?? []), ...ops];
       if (source === 'assumed') c.spec.assumed = [...new Set([...(c.spec.assumed ?? []), ...r.written.map((w) => `${w.module}|${w.path}`)])];
     }
-    const rev = ws.commit('edit_model', ops.map((o) => o.op).join(', '));
+    const rev = await ws.commit('edit_model', ops.map((o) => o.op).join(', '));
     return ok(`Applied ${r.applied} edit(s) (revision ${rev.rev})`, { ...counts(c.project, c.provenance), added: r.added, functions: r.functions, findings: findingsOf(c.project, 'warning') });
   }));
 
@@ -303,8 +298,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     title: 'Confirm values',
     description: 'Record that the user confirmed values ("module|path" items, or all_assumed / all_template). Only call after the user has actually agreed.',
     inputSchema: { items: z.array(z.string()).default([]), all_assumed: z.boolean().default(false), all_template: z.boolean().default(false) },
-  }, guard(({ items, all_assumed, all_template }: { items: string[]; all_assumed: boolean; all_template: boolean }) => {
-    const c = cur();
+  }, guard(async ({ items, all_assumed, all_template }: { items: string[]; all_assumed: boolean; all_template: boolean }) => {
+    const c = await cur();
     const review = reviewList(c.project, c.provenance);
     const pick = new Set(items.map((i) => i.replace(/^([^|]+)\.(struct|if|private|general)\//, '$1|$2/')));
     let n = 0;
@@ -316,7 +311,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
       }
     }
     if (c.spec?.assumed) c.spec.assumed = c.spec.assumed.filter((k) => c.provenance[k.replace('.', '|')]?.source !== 'spec' && c.provenance[k]?.source !== 'spec');
-    const rev = ws.commit('confirm_values', `${n} value(s) confirmed`);
+    const rev = await ws.commit('confirm_values', `${n} value(s) confirmed`);
     return ok(`${n} value(s) confirmed (revision ${rev.rev})`, counts(c.project, c.provenance));
   }));
 
@@ -325,15 +320,15 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
   server.registerTool('describe_model', {
     title: 'Describe model', description: 'Overview of the open model: modules by type, buses with node IDs and IPs, configured functions, value origins, validation counts.',
     inputSchema: {}, annotations: { readOnlyHint: true },
-  }, guard(() => { const c = cur(); return ok(`${c.name} (server ${SERVER_VERSION})`, describe(c.project, c.provenance)); }));
+  }, guard(async () => { const c = await cur(); return ok(`${c.name} (server ${SERVER_VERSION}${opts.runtime ? `, ${opts.runtime}` : ''})`, describe(c.project, c.provenance)); }));
 
   server.registerTool('get_module', {
     title: 'Get module',
     description: 'Live parameters of one module (selected options only), with type, unit, range, options and where each value came from.',
     inputSchema: { module: z.string(), filter: z.string().optional(), include_hidden: z.boolean().default(false), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(400).default(150) },
     annotations: { readOnlyHint: true },
-  }, guard(({ module, filter, include_hidden, offset, limit }: { module: string; filter?: string; include_hidden: boolean; offset: number; limit: number }) => {
-    const c = cur();
+  }, guard(async ({ module, filter, include_hidden, offset, limit }: { module: string; filter?: string; include_hidden: boolean; offset: number; limit: number }) => {
+    const c = await cur();
     const m = findModule(c.project, module);
     if (!m) throw new Error(`No module "${module}"`);
     const f = filter?.toLowerCase();
@@ -346,10 +341,10 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
   server.registerTool('find_params', {
     title: 'Find parameters', description: 'Search parameter paths and descriptions (Chinese or English) across all modules of the open model.',
     inputSchema: { query: z.string(), limit: z.number().int().min(1).max(300).default(80) }, annotations: { readOnlyHint: true },
-  }, guard(({ query, limit }: { query: string; limit: number }) => {
+  }, guard(async ({ query, limit }: { query: string; limit: number }) => {
     const q = query.toLowerCase();
     const out: unknown[] = [];
-    for (const m of modules(cur().project)) for (const r of rows(m.comp)) {
+    for (const m of modules((await cur()).project)) for (const r of rows(m.comp)) {
       if (r.path.toLowerCase().includes(q) || r.desc.toLowerCase().includes(q)) out.push({ module: nameOf(m.comp), path: r.path, desc: r.desc || undefined, value: r.value, unit: r.unit || undefined });
     }
     return ok(`${out.length} match(es)`, out.slice(0, limit));
@@ -360,8 +355,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
   server.registerTool('validate', {
     title: 'Validate', description: 'Check the open model (or a given one). Findings carry rule id, module and parameter path.',
     inputSchema: { level: z.enum(['error', 'warning', 'info']).default('warning'), model: z.string().optional() }, annotations: { readOnlyHint: true },
-  }, guard(({ level, model }: { level: Level; model?: string }) => {
-    const p = model ? openCmodel(ws.readBytes(model)) : cur().project;
+  }, guard(async ({ level, model }: { level: Level; model?: string }) => {
+    const p = model ? openCmodel((await ws.readModel(model)).bytes) : (await cur()).project;
     const r = validate(p);
     return ok(`${r.errors} error(s), ${r.warnings} warning(s), ${r.infos} note(s)`, findingsOf(p, level));
   }));
@@ -370,8 +365,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     title: 'Review values',
     description: 'Values the user should confirm before a final save: assumed values, and template defaults in poses, connected ports, chassis limits and required fields.',
     inputSchema: { include_template: z.boolean().default(true), limit: z.number().int().min(1).max(500).default(200) }, annotations: { readOnlyHint: true },
-  }, guard(({ include_template, limit }: { include_template: boolean; limit: number }) => {
-    const c = cur();
+  }, guard(async ({ include_template, limit }: { include_template: boolean; limit: number }) => {
+    const c = await cur();
     const list = reviewList(c.project, c.provenance).filter((x) => include_template || x.source === 'assumed');
     return ok(`${list.filter((x) => x.source === 'assumed').length} assumed, ${list.filter((x) => x.source === 'template').length} template default(s)`, list.slice(0, limit));
   }));
@@ -379,25 +374,23 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
   server.registerTool('diff_models', {
     title: 'Diff models', description: 'Semantic differences between two models (names, references, paths). a defaults to the open model.',
     inputSchema: { b: z.string(), a: z.string().optional(), limit: z.number().int().min(1).max(1000).default(200) }, annotations: { readOnlyHint: true },
-  }, guard(({ a, b, limit }: { a?: string; b: string; limit: number }) => {
-    const pa = a ? openCmodel(ws.readBytes(a), a) : cur().project;
-    const pb = openCmodel(ws.readBytes(b), b);
+  }, guard(async ({ a, b, limit }: { a?: string; b: string; limit: number }) => {
+    const pa = a ? openCmodel((await ws.readModel(a)).bytes, a) : (await cur()).project;
+    const pb = openCmodel((await ws.readModel(b)).bytes, b);
     const d = diffProjects(pa, pb);
     const changes = d.modules.flatMap((m) => m.changes.map((c) => ({ module: m.module, ...c })));
     return ok(`${d.total} difference(s)`, { onlyInA: d.removed, onlyInB: d.added, changes: changes.slice(0, limit), functions: d.functions.slice(0, limit), capabilityLibrary: d.abilities.length, otherFiles: d.files });
   }));
 
-  let studio: Studio | null = null;
   server.registerTool('open_in_studio', {
     title: 'Open in AMR Studio',
     description: 'Start the local AMR Studio web UI (127.0.0.1 only) and return the address that opens a workspace model in it. Give the address to the user. Edits saved there become a new revision.',
     inputSchema: { model: z.string().optional().describe('default: the open model') },
   }, guard(async ({ model }: { model?: string }) => {
-    if (!opts.webDir) throw new Error('This installation has no web UI bundled');
-    const name = model ?? cur().name;
-    if (!existsSync(join(ws.modelDir(name), `${name}.cmodel`))) throw new Error(`No workspace model "${name}"`);
-    studio ??= await startStudio(ws, opts.webDir, opts.studioPort);
-    return ok(`Open ${studio.url}?model=${encodeURIComponent(name)}`);
+    if (!opts.studioUrl) throw new Error('This installation has no web UI');
+    const name = model ?? (await cur()).name;
+    if (!(await ws.exists(name))) throw new Error(`No workspace model "${name}"`);
+    return ok(`Open ${await opts.studioUrl(name)}`);
   }));
 
   /* ───────── resources and prompt ───────── */
@@ -417,7 +410,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     messages: [{ role: 'user', content: { type: 'text', text: interviewText(name, like) } }],
   }));
 
-  return { server, ws };
+  return server;
 }
 
 function interviewText(name?: string, like?: string): string {

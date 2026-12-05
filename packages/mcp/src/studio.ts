@@ -27,26 +27,30 @@ export async function startStudio(ws: Workspace, webDir: string, port = 4280): P
     const path = decodeURIComponent(url.pathname);
     if (path === '/api/v1/system/version') return json(res, 200, { version: '5.1.0', runtime: 'local-studio', workspace: ws.root });
     if (path === '/api/v1/projects' && req.method === 'GET') {
-      return json(res, 200, { projects: ws.list().map((m) => ({ name: m.name, modules: m.modules, savedAt: m.changed })) });
+      void ws.list().then((l) => json(res, 200, { projects: l.map((m) => ({ name: m.name, modules: m.modules, savedAt: m.changed })) }));
+      return;
     }
     const m = /^\/api\/v1\/projects\/([^/]+)$/.exec(path);
     if (m) {
       const name = m[1];
       if (req.method === 'GET') {
-        try {
-          return void (res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' }), res.end(readFileSync(join(ws.modelDir(name), `${name}.cmodel`))));
-        } catch {
-          return json(res, 404, { error: 'not_found', detail: `No model named "${name}"` });
-        }
+        void (async () => {
+          let bytes: Uint8Array | null = null;
+          try { bytes = await ws.store.read(ws.file(name)); } catch { /* invalid name */ }
+          if (!bytes) return json(res, 404, { error: 'not_found', detail: `No model named "${name}"` });
+          res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' });
+          res.end(bytes);
+        })();
+        return;
       }
       if (req.method === 'PUT') {
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
-        req.on('end', () => {
+        req.on('end', async () => {
           try {
             const body = Buffer.concat(chunks);
             const project = openCmodel(new Uint8Array(body), name);
-            ws.storeFromStudio(name, project);
+            await ws.storeFromStudio(name, project);
             json(res, 200, { name, modules: modules(project).length, bytes: body.length, savedAt: new Date().toISOString() });
           } catch (err) {
             json(res, 422, { error: 'not_a_cmodel', detail: (err as Error).message });

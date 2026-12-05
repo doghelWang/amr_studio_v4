@@ -165,7 +165,7 @@ const step = async (name, fn) => {
     });
     await step('server reports its version', async () => {
       const v = await page.evaluate(() => fetch('/api/v1/system/version').then((r) => r.json()));
-      assert.equal(v.version, '5.0.0');
+      assert.equal(v.version, '5.1.0');
       console.log(`    server: ${JSON.stringify(v)}`);
     });
     await step('save to server, close, reopen from the saved list', async () => {

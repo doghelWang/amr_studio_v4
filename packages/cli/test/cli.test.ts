@@ -64,3 +64,11 @@ describe('amr build / extract', () => {
     expect(cli('diff', 'fixtures/mq-q3.cmodel', join(dir, 'q3.cmodel')).text).toContain('0 difference(s)');
   });
 });
+
+describe('amr as a real Node process', () => {
+  it('runs under Node\'s own ESM loader (not only under the test runner)', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const out = execFileSync('npx', ['tsx', 'packages/cli/src/main.ts', 'info', 'fixtures/mq-q3.cmodel']).toString();
+    expect(out).toContain('31 modules');
+  });
+});

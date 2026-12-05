@@ -19,7 +19,7 @@ const cmodel = new Uint8Array(readFileSync('fixtures/mq-q3.cmodel'));
 describe('worker API', () => {
   it('reports its version', async () => {
     const r = await call(env(), 'GET', '/api/v1/system/version');
-    expect(await r.json()).toMatchObject({ version: '5.0.0' });
+    expect(await r.json()).toMatchObject({ version: '5.1.0' });
   });
   it('stores, lists, returns and deletes a project', async () => {
     const e = env();
@@ -59,10 +59,14 @@ describe('worker API', () => {
     expect(r.status).toBe(422);
     expect(await r.json()).toMatchObject({ error: 'not_a_cmodel', detail: expect.stringContaining('MD5') });
   });
-  it('does not load protobufjs (run-time code generation is forbidden on Workers)', async () => {
-    const src = (await import('node:fs')).readFileSync('apps/worker/src/api.ts', 'utf8');
-    expect(src).not.toMatch(/from '@amr\/core'/);
-    expect(src).toMatch(/from '@amr\/core\/container'/);
+  it('the protobuf codec is static: no run-time code generation (forbidden on Workers)', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const dir = 'packages/core/src/proto/generated';
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.js'))) {
+      const src = readFileSync(`${dir}/${f}`, 'utf8');
+      expect(src, f).not.toMatch(/new Function\(|\beval\(/);
+    }
+    expect(readFileSync('packages/core/src/proto/index.ts', 'utf8')).not.toMatch(/lookupType|protobufjs\/light/);
   });
   it('turns an unexpected exception into a structured 500', async () => {
     const broken: Env = { AMR_PROJECTS: { ...memoryKv(), list: async () => { throw new Error('kv down'); } } };

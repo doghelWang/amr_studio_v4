@@ -11,13 +11,15 @@ export default defineConfig({
     entrypoint: '../worker/src/worker.ts',
     assets: {
       notFoundHandling: 'single-page-application',
-      runWorkerFirst: ['/api/*'],
+      runWorkerFirst: ['/api/*', '/mcp', '/mcp/*'],
     },
     env: {
       // Same KV namespace as v4; v5 only writes keys that start with "cmodel:".
       AMR_PROJECTS: bindings.kv({ id: '7b09e5334d584ea591ec8626f6fb22b3' }),
       CF_VERSION_METADATA: bindings.versionMetadata(),
       ASSETS: bindings.assets(),
+      // enables the remote MCP endpoint /mcp; set it with cf before deploying, locally in apps/web/.dev.vars
+      AMR_MCP_TOKEN: bindings.secret(),
     },
   },
 });
