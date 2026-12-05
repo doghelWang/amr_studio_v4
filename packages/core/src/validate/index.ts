@@ -3,6 +3,8 @@
  * Findings always name the module and, where it applies, the parameter path.
  */
 import type { Project } from '../codec/cmodel';
+import { checkReference, instances } from '../functions/index';
+import { compatiblePorts } from '../model/edit';
 import {
   bindings, buses, get, getNum, ifaceValue, interfacesOf, links, mainTypeOf, modules, nameOf, portIndex, portLabel,
   poseOf, rows, subTypeOf, uuidOf, type ModuleRef, type Port,
@@ -155,8 +157,7 @@ export const RULES: Rule[] = [
   {
     id: 'link.type', level: 'error', scope: 'topology', title: 'Linked ports are compatible',
     check: ({ p }) => {
-      const pair = (a: string, b: string) => a === b || [['DI', 'DO'], ['PI', 'PO'], ['AI', 'AO']].some(([x, y]) => (a === x && b === y) || (a === y && b === x));
-      return links(p).filter((l) => l.a.module.comp !== l.b.module.comp && !pair(l.a.iface.type, l.b.iface.type))
+      return links(p).filter((l) => l.a.module.comp !== l.b.module.comp && !compatiblePorts(l.a.iface.type, l.b.iface.type) && !(l.a.iface.type === l.b.iface.type && /^(DI|DO|PI|PO|AI|AO)$/.test(l.a.iface.type) && false))
         .map((l) => ({ module: nameOf(l.a.module.comp), path: `if/${l.a.iface.key}`, message: `${portLabel(l.a)} (${l.a.iface.type}) is linked to ${portLabel(l.b)} (${l.b.iface.type})` }));
     },
   },
@@ -254,6 +255,65 @@ export const RULES: Rule[] = [
       return bindings(p).filter((b) => b.module && b.module !== 'NONE' && !names.has(b.module))
         .map((b) => ({ path: `${b.func}/${b.child}/${b.key}`, message: `${b.childDesc || b.child}: "${b.key}" refers to "${b.module}", which is not in the model` }));
     },
+  },
+  {
+    id: 'func.slotType', level: 'error', scope: 'vehicle', title: 'Function slots hold modules of an accepted type',
+    check: ({ p, mods }) => {
+      if (!mods.length) return [];
+      const out: Out = [];
+      for (const b of bindings(p)) {
+        const err = checkReference(p, b.el.fixedSource, b.module);
+        if (err && !/is not a module/.test(err)) out.push({ module: b.module, path: `${b.func}/${b.child}/${b.key}`, message: `${b.childDesc || b.child}: ${err}` });
+      }
+      return out;
+    },
+  },
+  {
+    id: 'drive.reachable', level: 'error', scope: 'topology', title: 'Every bus device of the drive train is reachable from the main controller',
+    check: ({ p, mods }) => {
+      const out: Out = [];
+      const onControllerBus = new Set<ModuleRef['comp']>();
+      for (const bus of buses(p)) if (bus.ports.some((pt) => mainTypeOf(pt.module.comp) === 'mainCPU')) for (const pt of bus.ports) onControllerBus.add(pt.module.comp);
+      if (!mods.some((m) => mainTypeOf(m.comp) === 'mainCPU')) return out;
+      for (const m of mods) {
+        if (mainTypeOf(m.comp) !== 'driver' || m.comp.bool_disable) continue;
+        const busPorts = interfacesOf(m.comp).filter((i) => ['CAN', 'RS485', 'RS422', 'ETH'].includes(i.type));
+        if (busPorts.length && !onControllerBus.has(m.comp)) out.push({ module: nameOf(m.comp), message: `Not connected to the main controller over ${[...new Set(busPorts.map((i) => i.type))].join(' / ')}` });
+      }
+      return out;
+    },
+  },
+  {
+    id: 'motor.linked', level: 'error', scope: 'topology', title: 'Motors are wired to a driver',
+    check: ({ mods }) => {
+      const out: Out = [];
+      for (const m of mods) {
+        if (m.comp.bool_disable) continue;
+        const line = interfacesOf(m.comp).filter((i) => i.type === 'LINE');
+        const enc = interfacesOf(m.comp).filter((i) => i.type === 'ENCR');
+        // a motor has power and encoder ports and nothing to talk on a bus with
+        if (!line.length || interfacesOf(m.comp).some((i) => ['CAN', 'RS485', 'ETH'].includes(i.type))) continue;
+        const missing = [...line, ...enc].filter((i) => i.linked_interface_uuid.length === 0).map((i) => i.key);
+        if (missing.length) out.push({ module: nameOf(m.comp), path: `if/${missing[0]}`, message: `${missing.join(', ')} not connected to a driver` });
+      }
+      return out;
+    },
+  },
+  {
+    id: 'func.configured', level: 'info', scope: 'vehicle', title: 'Functions are configured',
+    check: ({ p, mods }) => {
+      if (!mods.length) return [];
+      const byFunc = new Map<string, boolean>();
+      for (const i of instances(p)) byFunc.set(i.func, (byFunc.get(i.func) ?? false) || !i.empty);
+      return [...byFunc].filter(([, any]) => !any).map(([f]) => ({ path: f, message: `${f} has no configured instance` }));
+    },
+  },
+  {
+    id: 'sensor.pose', level: 'warning', scope: 'vehicle', title: 'Networked sensors have a mounting pose',
+    check: ({ mods }) => mods
+      .filter((m) => mainTypeOf(m.comp) === 'sensor' && !m.comp.bool_disable && interfacesOf(m.comp).some((i) => i.type === 'ETH' && i.linked_interface_uuid.length))
+      .filter((m) => !poseOf(m.comp).hasPose || (poseOf(m.comp).x === 0 && poseOf(m.comp).y === 0 && poseOf(m.comp).z === 0))
+      .map((m) => ({ module: nameOf(m.comp), path: 'struct/locCoordX', message: 'Mounting position is not set (0, 0, 0)' })),
   },
   {
     id: 'chassis.rotateDiameter', level: 'info', scope: 'vehicle', title: 'Rotation diameter covers the footprint',

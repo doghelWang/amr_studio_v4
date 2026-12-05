@@ -10,7 +10,11 @@ protobuf.configure();
 const root = (j: unknown) => protobuf.Root.fromJSON(j as protobuf.INamespace);
 export const CompType = root(schema.comp).lookupType('AMR_MODEL_NSP.Message_Module_Info');
 export const ComponentType = root(schema.comp).lookupType('AMR_MODEL_NSP.Message_Module_Componets');
-export const FuncType = root(schema.func).lookupType('MODEL_DES.Robot_Description');
+const funcRoot = root(schema.func);
+export const FuncType = funcRoot.lookupType('MODEL_DES.Robot_Description');
+export const FuncFunctionType = funcRoot.lookupType('MODEL_DES.Robot_Function');
+export const FuncChildType = funcRoot.lookupType('MODEL_DES.Robot_Child_Function');
+export const FuncCommonAttrType = funcRoot.lookupType('MODEL_DES.Message_CommonAttr');
 export const AbiType = root(schema.abi).lookupType('MODEL_ABI.Controller_Ability');
 
 export type FileKind = 'comp' | 'func' | 'abi';

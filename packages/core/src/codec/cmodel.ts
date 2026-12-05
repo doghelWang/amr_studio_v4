@@ -71,11 +71,15 @@ export function commit(p: Project): void {
   p.dirty.clear();
 }
 
-export function saveCmodel(p: Project): Uint8Array {
+export interface SaveOptions {
+  /** Timestamp written into the archive (default: now). A fixed one makes the output byte-stable. */
+  mtime?: Date;
+}
+export function saveCmodel(p: Project, opts: SaveOptions = {}): Uint8Array {
   commit(p);
   const out: Record<string, Uint8Array> = {};
   for (const [k, v] of p.entries) out[k] = v;
-  return zipSync(out, { level: 6 });
+  return zipSync(out, { level: 6, ...(opts.mtime ? { mtime: opts.mtime } : {}) });
 }
 
 /** Mark a decoded file as edited. Every edit operation calls this. */

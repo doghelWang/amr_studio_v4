@@ -5,3 +5,6 @@ export * from './model/edit';
 export * from './catalog/index';
 export * from './validate/index';
 export * from './diff/index';
+export * from './functions/index';
+export * from './model/batch';
+export * from './spec/index';

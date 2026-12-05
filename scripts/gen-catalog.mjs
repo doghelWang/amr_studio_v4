@@ -62,7 +62,9 @@ for (const kind of ['host', 'expansion']) {
 }
 
 mkdirSync('packages/core/generated', { recursive: true });
-writeFileSync('packages/core/generated/catalog.json', JSON.stringify({ modules: entries, boards }));
+// The starting point for a new model: no modules, function prototypes and the capability library.
+const blank = readFileSync('catalog/blank.cmodel').toString('base64');
+writeFileSync('packages/core/generated/catalog.json', JSON.stringify({ modules: entries, boards, blank }));
 console.log(`catalog.json: ${entries.length} module templates, ${Object.keys(boards).length} boards`);
 if (problems.length) {
   console.log(`${problems.length} template problem(s):`);

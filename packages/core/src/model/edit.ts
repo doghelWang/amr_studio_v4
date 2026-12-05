@@ -21,7 +21,31 @@ const INT_FIELDS = new Set(['int32_value', 'uint32_value', 'int64_value', 'uint6
 const UNSIGNED = new Set(['uint32_value', 'uint64_value']);
 const FLOAT_FIELDS = new Set(['float_value', 'double_value']);
 
-export const newUuid = (): string => globalThis.crypto.randomUUID().replace(/-/g, '');
+let uuidSource: (() => string) | null = null;
+export const newUuid = (): string => (uuidSource ? uuidSource() : globalThis.crypto.randomUUID().replace(/-/g, ''));
+
+/** Run `fn` with UUIDs derived from `seed`, so the same build produces the same bytes. */
+export function withSeededUuids<T>(seed: string, fn: () => T): T {
+  let h1 = 0x811c9dc5, h2 = 0x01000193, n = 0;
+  for (const c of seed) { h1 = Math.imul(h1 ^ c.charCodeAt(0), 16777619) >>> 0; h2 = Math.imul(h2 ^ c.charCodeAt(0), 2246822519) >>> 0; }
+  const prev = uuidSource;
+  uuidSource = () => {
+    n++;
+    let out = '';
+    for (let i = 0; i < 4; i++) {
+      let x = (h1 ^ Math.imul(n * 4 + i + 1, 2654435761) ^ h2) >>> 0;
+      x = Math.imul(x ^ (x >>> 15), 2246822519) >>> 0;
+      x = Math.imul(x ^ (x >>> 13), 3266489917) >>> 0;
+      out += ((x ^ (x >>> 16)) >>> 0).toString(16).padStart(8, '0');
+    }
+    return out;
+  };
+  try {
+    return fn();
+  } finally {
+    uuidSource = prev;
+  }
+}
 
 /** Set the value of one element, keeping the oneof member it already uses. */
 export function setElementValue(el: BaseElement | FuncAttribute, value: Scalar): void {
@@ -101,18 +125,22 @@ function port(p: Project, uuid: string): { module: ModuleRef; iface: InterfaceGr
   return found;
 }
 
+const SERIAL_FAMILY = new Set(['SERIAL', 'RS485', 'RS232', 'RS422', 'UART']);
+const COMPLEMENT: Record<string, string> = { DI: 'DO', DO: 'DI', PI: 'PO', PO: 'PI', AI: 'AO', AO: 'AI' };
+/** Port types that may be linked: complementary I/O (DI↔DO, PI↔PO, AI↔AO), the serial family, or the same bus type. */
+export function compatiblePorts(a: string, b: string): boolean {
+  if (COMPLEMENT[a]) return COMPLEMENT[a] === b;
+  if (SERIAL_FAMILY.has(a) && SERIAL_FAMILY.has(b)) return true;
+  return a === b;
+}
+
 /** Connect two interfaces. The link is always written on both sides. */
 export function link(p: Project, uuidA: string, uuidB: string): void {
   const a = port(p, uuidA), b = port(p, uuidB);
   if (a.iface === b.iface) throw new EditError('An interface cannot be connected to itself');
-  if (a.module.comp === b.module.comp) throw new EditError('Two interfaces of the same module cannot be connected');
-  if (a.iface.type !== b.iface.type) {
-    const io = new Set([a.iface.type, b.iface.type]);
-    const complementary = (io.has('DI') && io.has('DO')) || (io.has('PI') && io.has('PO')) || (io.has('AI') && io.has('AO'));
-    if (!complementary) throw new EditError(`${a.iface.type} cannot be connected to ${b.iface.type}`);
-  } else if (['DI', 'DO', 'PI', 'AI', 'AO'].includes(a.iface.type)) {
-    throw new EditError(`${a.iface.type} must be connected to its counterpart, not to another ${a.iface.type}`);
-  }
+  // A controller's ETH ports are bridged by its on-board switch; vendor models record that as a link between them.
+  if (a.module.comp === b.module.comp && !(a.iface.type === 'ETH' && b.iface.type === 'ETH')) throw new EditError('Two interfaces of the same module cannot be connected');
+  if (!compatiblePorts(a.iface.type, b.iface.type)) throw new EditError(`${a.iface.type} cannot be connected to ${b.iface.type}`);
   if (!a.iface.linked_interface_uuid.includes(uuidB)) a.iface.linked_interface_uuid.push(uuidB);
   if (!b.iface.linked_interface_uuid.includes(uuidA)) b.iface.linked_interface_uuid.push(uuidA);
   touch(p, 'comp');
@@ -135,7 +163,11 @@ export function setBinding(p: Project, b: Binding, moduleName: string): void {
   touch(p, 'func');
 }
 
-export interface AddOptions { name?: string }
+export interface AddOptions {
+  name?: string;
+  /** Put the modules into this top-level group (joined if it exists, created otherwise). */
+  group?: { name: string; sys?: string };
+}
 /**
  * Add a catalog template to the project. A template is a module group holding one module or a whole
  * assembly (e.g. a wheel set with motors and drivers). The copy gets fresh module and interface UUIDs,
@@ -190,8 +222,19 @@ export function addTemplate(p: Project, template: ModuleInfo, opts: AddOptions =
     // the option list of a parent combo mirrors the selection
     if (combo.type_groups.length === 1) combo.type_groups[0].key = combo.type_key;
   }
-  group.module_group_name = added.length === 1 ? nameOf(added[0].comp) : unique(opts.name ?? group.module_group_name);
-  p.comp.more_module_info.push(group);
+  if (opts.group) {
+    let target = p.comp.more_module_info.find((g) => g.module_group_name === opts.group!.name);
+    if (!target) {
+      target = CompType.create({ module_group_name: opts.group.name, module_group_uuid: newUuid(), module_sys: opts.group.sys ?? group.module_sys, module_componets: [], more_module_info: [], model_version: '' }) as unknown as ModuleInfo;
+      p.comp.more_module_info.push(target);
+    } else if (opts.group.sys !== undefined) target.module_sys = opts.group.sys;
+    target.module_componets.push(...group.module_componets);
+    target.more_module_info.push(...group.more_module_info);
+    for (const a of added) if (a.group === group) { a.group = target; a.parentGroup = p.comp; }
+  } else {
+    group.module_group_name = added.length === 1 ? nameOf(added[0].comp) : unique(opts.name ?? group.module_group_name);
+    p.comp.more_module_info.push(group);
+  }
   touch(p, 'comp');
   return added;
 }

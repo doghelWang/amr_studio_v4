@@ -1,0 +1,133 @@
+/**
+ * Batch edits: a list of operations applied all-or-nothing. Used by the MCP server, the spec compiler and the CLI.
+ * Every operation names modules and ports by name ("module.port"), never by UUID.
+ */
+import { restore, snapshot, type Project } from '../codec/cmodel';
+import type { Catalog } from '../catalog/index';
+import { addFunction, removeFunction, setFunctionParam } from '../functions/index';
+import { addTemplate, EditError, link, removeModule, renameModule, setAttr, setDisabled, unlink } from './edit';
+import { findModule, interfacesOf, nameOf, uuidOf, type ModuleRef, type Scalar } from './view';
+
+export type Source = 'spec' | 'assumed' | 'derived' | 'template' | 'edit';
+
+export type Op =
+  | { op: 'add'; template: string; name?: string; names?: Record<string, string>; group?: string; sys?: string }
+  | { op: 'remove'; module: string }
+  | { op: 'rename'; module: string; to: string }
+  | { op: 'enable'; module: string; enabled: boolean }
+  | { op: 'set'; module: string; path: string; value: Scalar }
+  | { op: 'pose'; module: string; x?: number; y?: number; z?: number; roll?: number; pitch?: number; yaw?: number; parent?: string }
+  | { op: 'link'; a: string; b: string }
+  | { op: 'unlink'; a: string; b: string }
+  | { op: 'addFunction'; slot: string; variant: string; params?: Record<string, Scalar>; label?: string; key?: string; clone?: boolean; keep?: Set<string> }
+  | { op: 'setFunction'; id: string; params: Record<string, Scalar> }
+  | { op: 'removeFunction'; id: string };
+
+/** A value written by an operation, for provenance. */
+export interface Written { module?: string; path: string; value: Scalar }
+export interface BatchResult { applied: number; written: Written[]; added: string[]; removed: string[]; functions: string[] }
+
+const POSE: Record<string, string> = { x: 'locCoordX', y: 'locCoordY', z: 'locCoordZ', roll: 'locCoordROLL', pitch: 'locCoordPITCH', yaw: 'locCoordYAW' };
+
+function mod(p: Project, name: string): ModuleRef {
+  const m = findModule(p, name);
+  if (!m) throw new EditError(`No module "${name}"`);
+  return m;
+}
+
+/** "module.port" → interface UUID. Module names may contain dots, so the port is after the last one. */
+export function portUuid(p: Project, ref: string): string {
+  const i = ref.lastIndexOf('.');
+  if (i <= 0) throw new EditError(`"${ref}" is not module.port`);
+  const m = mod(p, ref.slice(0, i));
+  const port = ref.slice(i + 1);
+  const iface = interfacesOf(m.comp).find((f) => f.key === port);
+  if (!iface) throw new EditError(`${ref.slice(0, i)} has no port "${port}" (ports: ${interfacesOf(m.comp).map((f) => f.key).join(', ')})`);
+  return iface.interface_uuid;
+}
+
+function applyOne(p: Project, op: Op, catalog: Catalog | undefined, r: BatchResult): void {
+  switch (op.op) {
+    case 'add': {
+      if (!catalog) throw new EditError('No catalog available');
+      const added = addTemplate(p, catalog.template(op.template), { name: op.name, group: op.group ? { name: op.group, sys: op.sys } : undefined });
+      for (const [from, to] of Object.entries(op.names ?? {})) {
+        const m = added.find((a) => nameOf(a.comp) === from);
+        if (!m) throw new EditError(`Template ${op.template} has no module "${from}" to rename (it has ${added.map((a) => nameOf(a.comp)).join(', ')})`);
+        renameModule(p, m, to);
+      }
+      r.added.push(...added.map((a) => nameOf(a.comp)));
+      return;
+    }
+    case 'remove':
+      removeModule(p, mod(p, op.module));
+      r.removed.push(op.module);
+      return;
+    case 'rename':
+      renameModule(p, mod(p, op.module), op.to);
+      return;
+    case 'enable':
+      setDisabled(p, mod(p, op.module), !op.enabled);
+      return;
+    case 'set':
+      setAttr(p, mod(p, op.module), op.path, op.value);
+      r.written.push({ module: op.module, path: op.path, value: op.value });
+      return;
+    case 'pose': {
+      const m = mod(p, op.module);
+      for (const [k, field] of Object.entries(POSE)) {
+        const v = (op as Record<string, unknown>)[k];
+        if (v === undefined) continue;
+        setAttr(p, m, `struct/${field}`, v as number);
+        r.written.push({ module: op.module, path: `struct/${field}`, value: v as number });
+      }
+      if (op.parent !== undefined) {
+        const parent = mod(p, op.parent);
+        setAttr(p, m, 'struct/parentNodeUuid', uuidOf(parent.comp));
+        r.written.push({ module: op.module, path: 'struct/parentNodeUuid', value: op.parent });
+      }
+      return;
+    }
+    case 'link':
+      link(p, portUuid(p, op.a), portUuid(p, op.b));
+      return;
+    case 'unlink':
+      unlink(p, portUuid(p, op.a), portUuid(p, op.b));
+      return;
+    case 'addFunction':
+      r.functions.push(addFunction(p, op.slot, op.variant, op.params ?? {}, { label: op.label, key: op.key, clone: op.clone, keep: op.keep }));
+      return;
+    case 'setFunction':
+      for (const [k, v] of Object.entries(op.params)) setFunctionParam(p, op.id, k, v);
+      return;
+    case 'removeFunction':
+      removeFunction(p, op.id);
+      return;
+    default:
+      throw new EditError(`Unknown operation ${JSON.stringify((op as { op?: string }).op)}`);
+  }
+}
+
+export class BatchError extends EditError {
+  constructor(readonly index: number, readonly op: Op, message: string) {
+    super(`operation ${index + 1} (${op.op}): ${message}`);
+  }
+}
+
+/** Apply all operations, or none: on the first failure the project is restored and a BatchError names the operation. */
+export function applyOps(p: Project, ops: Op[], catalog?: Catalog): BatchResult {
+  const before = snapshot(p);
+  const dirtyBefore = new Set(p.dirty);
+  const r: BatchResult = { applied: 0, written: [], added: [], removed: [], functions: [] };
+  for (const [i, op] of ops.entries()) {
+    try {
+      applyOne(p, op, catalog, r);
+      r.applied++;
+    } catch (err) {
+      restore(p, before);
+      p.dirty = dirtyBefore.size ? new Set([...dirtyBefore, 'comp', 'func']) : new Set(['comp', 'func']);
+      throw new BatchError(i, op, (err as Error).message);
+    }
+  }
+  return r;
+}
