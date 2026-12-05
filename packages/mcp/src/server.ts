@@ -13,6 +13,7 @@ import {
   type AmrSpec, type Level, type Op, type Project, type Provenance, type Source,
 } from '@amr/core';
 import { Workspace } from './workspace.js';
+import { startStudio, type Studio } from './studio.js';
 
 export const SERVER_VERSION = '5.1.0';
 
@@ -77,7 +78,13 @@ function describe(p: Project, provenance: Provenance) {
   return { summary: counts(p, provenance), modules: byType, buses: busList, functions: fns, provenance: prov };
 }
 
-export interface ServerOptions { workspace?: string; builtinReferences?: string[] }
+export interface ServerOptions {
+  workspace?: string;
+  builtinReferences?: string[];
+  /** Folder with the built web UI, for open_in_studio. */
+  webDir?: string;
+  studioPort?: number;
+}
 
 export async function createServer(opts: ServerOptions = {}): Promise<{ server: McpServer; ws: Workspace }> {
   const ws = new Workspace(opts.workspace, opts.builtinReferences ?? []);
@@ -378,6 +385,19 @@ export async function createServer(opts: ServerOptions = {}): Promise<{ server: 
     const d = diffProjects(pa, pb);
     const changes = d.modules.flatMap((m) => m.changes.map((c) => ({ module: m.module, ...c })));
     return ok(`${d.total} difference(s)`, { onlyInA: d.removed, onlyInB: d.added, changes: changes.slice(0, limit), functions: d.functions.slice(0, limit), capabilityLibrary: d.abilities.length, otherFiles: d.files });
+  }));
+
+  let studio: Studio | null = null;
+  server.registerTool('open_in_studio', {
+    title: 'Open in AMR Studio',
+    description: 'Start the local AMR Studio web UI (127.0.0.1 only) and return the address that opens a workspace model in it. Give the address to the user. Edits saved there become a new revision.',
+    inputSchema: { model: z.string().optional().describe('default: the open model') },
+  }, guard(async ({ model }: { model?: string }) => {
+    if (!opts.webDir) throw new Error('This installation has no web UI bundled');
+    const name = model ?? cur().name;
+    if (!existsSync(join(ws.modelDir(name), `${name}.cmodel`))) throw new Error(`No workspace model "${name}"`);
+    studio ??= await startStudio(ws, opts.webDir, opts.studioPort);
+    return ok(`Open ${studio.url}?model=${encodeURIComponent(name)}`);
   }));
 
   /* ───────── resources and prompt ───────── */

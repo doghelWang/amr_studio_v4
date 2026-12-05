@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /** `amr` — command-line front end to @amr/core. */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import YAML from 'yaml';
 import {
   bindings, diffProjects, findModule, links, mainTypeOf, modules, nameOf, portLabel, productOf, rows, setAttr, subTypeOf,
-  toPlain, validate, vendorOf, CmodelError, EditError, type Level,
+  toPlain, validate, vendorOf, CmodelError, EditError, compileSpec, extractSpec, loadCatalog, type AmrSpec, type Catalog, type Level,
 } from '@amr/core';
 import { readCmodel, writeCmodel } from '@amr/core/node';
 
@@ -15,6 +17,8 @@ const USAGE = `amr <command>
   diff   <a.cmodel> <b.cmodel> [--json]        semantic differences
   set    <file.cmodel> <module> <path> <value> [-o out.cmodel]   edit one parameter
   json   <file.cmodel> [-o out.json]           dump the decoded model as JSON
+  build   <spec.yaml> -o <out.cmodel> [--ref <file.cmodel>]...   compile an AMR spec (references usable as templates/base)
+  extract <file.cmodel> [--reference <file.cmodel>]             describe a model as an AMR spec (YAML)
 `;
 
 const pad = (s: unknown, n: number) => String(s).padEnd(n).slice(0, Math.max(n, String(s).length));
@@ -30,6 +34,18 @@ const opt = (args: string[], name: string): string | undefined => {
   args.splice(i, 2);
   return v;
 };
+
+let pending: Promise<number> | null = null;
+/** Commands that need the catalog run asynchronously; run() returns 0 and the result arrives through runAsync. */
+function withCatalog(fn: (cat: Catalog) => Promise<number>): number {
+  pending = loadCatalog().then(fn);
+  return 0;
+}
+export async function runAsync(argv: string[], out: (s: string) => void = console.log): Promise<number> {
+  pending = null;
+  const code = run(argv, out);
+  return pending ? await pending : code;
+}
 
 export function run(argv: string[], out: (s: string) => void = console.log): number {
   const args = [...argv];
@@ -124,6 +140,34 @@ export function run(argv: string[], out: (s: string) => void = console.log): num
       else out(text);
       return 0;
     }
+    case 'build': {
+      const outFile = opt(args, '-o');
+      const refs: string[] = [];
+      for (let r = opt(args, '--ref'); r; r = opt(args, '--ref')) refs.push(r);
+      need(1);
+      if (!outFile) throw new CmodelError('build needs -o <out.cmodel>');
+      return withCatalog(async (cat) => {
+        for (const r of refs) cat.addReference(basename(r).replace(/\.cmodel$/i, ''), new Uint8Array(readFileSync(r)));
+        const spec = YAML.parse(readFileSync(args[0], 'utf8')) as AmrSpec;
+        const r = compileSpec(spec, cat);
+        writeFileSync(outFile, r.bytes);
+        const v = validate(r.project);
+        out(`${outFile}: ${modules(r.project).length} modules, ${v.errors} error(s), ${v.warnings} warning(s); ${r.derived.length} derived value(s)`);
+        return v.errors ? 1 : 0;
+      });
+    }
+    case 'extract': {
+      const ref = opt(args, '--reference');
+      need(1);
+      return withCatalog(async (cat) => {
+        let name: string | undefined;
+        if (ref) { name = basename(ref).replace(/\.cmodel$/i, ''); cat.addReference(name, new Uint8Array(readFileSync(ref))); }
+        const r = extractSpec(readCmodel(args[0]), cat, { reference: name });
+        out(YAML.stringify(r.spec, { lineWidth: 0 }));
+        for (const n of r.notes) console.error(`note: ${n}`);
+        return 0;
+      });
+    }
     default:
       out(USAGE);
       return cmd ? 2 : 0;
@@ -131,12 +175,10 @@ export function run(argv: string[], out: (s: string) => void = console.log): num
 }
 
 if (process.argv[1] && /main\.[tj]s$/.test(process.argv[1])) {
-  try {
-    process.exitCode = run(process.argv.slice(2));
-  } catch (err) {
+  runAsync(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
     if (err instanceof CmodelError || err instanceof EditError || (err as NodeJS.ErrnoException).code === 'ENOENT') {
       console.error(`amr: ${(err as Error).message}`);
       process.exitCode = 2;
     } else throw err;
-  }
+  });
 }

@@ -39,6 +39,12 @@ function Welcome() {
   const [over, setOver] = useState(false);
   const refresh = useCallback(() => listProjects().then(setSaved).catch(() => setSaved(null)), []);
   useEffect(() => void refresh(), [refresh]);
+  // ?model=<name> opens a stored model directly (used by the MCP server's open_in_studio)
+  useEffect(() => {
+    const name = new URLSearchParams(window.location.search).get('model');
+    if (!name) return;
+    loadProject(name).then((b) => open(b, name)).catch((e: Error) => notify('error', `${name}: ${e.message}`));
+  }, [open, notify]);
 
   return (
     <main className="welcome">

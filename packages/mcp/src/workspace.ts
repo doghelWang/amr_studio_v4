@@ -10,7 +10,7 @@
  *
  * Files outside the workspace are only ever read.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, copyFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import YAML from 'yaml';
@@ -146,6 +146,23 @@ export class Workspace {
     const bytes = new Uint8Array(readFileSync(join(this.modelDir(c.name), 'history', `${String(prev.rev).padStart(4, '0')}.cmodel`)));
     c.project = openCmodel(bytes, c.name);
     return this.commit('undo', `back to revision ${prev.rev} (${prev.tool}: ${prev.summary})`);
+  }
+
+  /**
+   * A model saved from the web UI becomes a new revision. Web edits are not spec operations, so a stored
+   * spec no longer describes the model: it is kept as spec.before-studio.yaml and dropped from the model.
+   */
+  storeFromStudio(name: string, project: Project): Revision {
+    const previous = this.current;
+    const dir = this.modelDir(name);
+    mkdirSync(join(dir, 'history'), { recursive: true });
+    const same = previous?.name === name;
+    const provenance = same ? previous!.provenance : readJson<Provenance>(join(dir, 'provenance.json')) ?? {};
+    if (existsSync(join(dir, 'spec.yaml'))) renameSync(join(dir, 'spec.yaml'), join(dir, 'spec.before-studio.yaml'));
+    this.current = { name, project, provenance };
+    const rev = this.commit('studio', 'saved from the AMR Studio web UI');
+    if (!same && previous) this.current = previous;
+    return rev;
   }
 
   writeText(name: string, file: string, text: string): string {

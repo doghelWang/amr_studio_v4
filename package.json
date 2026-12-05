@@ -1,7 +1,7 @@
 {
   "name": "amr-studio",
   "private": true,
-  "version": "5.0.0",
+  "version": "5.1.0",
   "type": "module",
   "workspaces": [
     "packages/*",
@@ -16,7 +16,9 @@
     "e2e": "node apps/web/e2e/walkthrough.cjs",
     "worker:dev": "npm run gen && npm -w @amr/web run dev",
     "deploy": "npm run gen && npm -w @amr/web run deploy",
-    "amr": "tsx packages/cli/src/main.ts"
+    "amr": "tsx packages/cli/src/main.ts",
+    "mcpb": "node scripts/build-mcpb.mjs",
+    "mcp": "tsx packages/mcp/src/main.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

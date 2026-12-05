@@ -35,7 +35,7 @@ beforeAll(async () => {
 describe('server surface', () => {
   it('lists tools, resources and the interview prompt', async () => {
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(tools).toEqual(['add_reference', 'apply_spec', 'check_spec', 'confirm_values', 'describe_model', 'diff_models', 'edit_model', 'export_model', 'extract_spec', 'find_params', 'get_module', 'get_template', 'history', 'list_function_slots', 'list_models', 'list_references', 'new_model', 'open_model', 'review_values', 'save_model', 'search_catalog', 'undo', 'validate']);
+    expect(tools).toEqual(['add_reference', 'apply_spec', 'check_spec', 'confirm_values', 'describe_model', 'diff_models', 'edit_model', 'export_model', 'extract_spec', 'find_params', 'get_module', 'get_template', 'history', 'list_function_slots', 'list_models', 'list_references', 'new_model', 'open_in_studio', 'open_model', 'review_values', 'save_model', 'search_catalog', 'undo', 'validate']);
     expect((await client.listResources()).resources.map((r) => r.uri).sort()).toEqual(['amr://catalog', 'amr://rules', 'amr://spec-schema']);
     const prompt = await client.getPrompt({ name: 'new_amr', arguments: { name: 'X1' } });
     expect((prompt.messages[0].content as { text: string }).text).toContain('Never fill in a value without telling me');

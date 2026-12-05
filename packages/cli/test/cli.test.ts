@@ -49,3 +49,18 @@ describe('amr CLI', () => {
     expect(cli('wat').code).toBe(2);
   });
 });
+
+describe('amr build / extract', () => {
+  it('extracts a spec and builds it back to an equivalent model', async () => {
+    const { runAsync } = await import('../src/main');
+    const dir = mkdtempSync(join(tmpdir(), 'amr-b-'));
+    const lines: string[] = [];
+    expect(await runAsync(['extract', 'fixtures/mq-q3.cmodel', '--reference', 'fixtures/mq-q3.cmodel'], (s) => lines.push(s))).toBe(0);
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(join(dir, 'spec.yaml'), lines.join('\n'));
+    const out: string[] = [];
+    expect(await runAsync(['build', join(dir, 'spec.yaml'), '-o', join(dir, 'q3.cmodel'), '--ref', 'fixtures/mq-q3.cmodel'], (s) => out.push(s))).toBe(0);
+    expect(out[0]).toMatch(/31 modules, 0 error/);
+    expect(cli('diff', 'fixtures/mq-q3.cmodel', join(dir, 'q3.cmodel')).text).toContain('0 difference(s)');
+  });
+});

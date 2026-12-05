@@ -19,7 +19,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const shipped = join(here, 'references');
 const builtinReferences = existsSync(shipped) ? readdirSync(shipped).filter((f) => f.endsWith('.cmodel')).map((f) => join(shipped, f)) : [];
 
-const { server, ws } = await createServer({ workspace: arg('--workspace'), builtinReferences });
+// bundled: web UI next to the bundle; from source: the repo's build output
+const webDir = [join(here, 'web'), join(here, '../../../apps/web/.cloudflare/output/v0/workers/default/assets'), join(here, '../../../apps/web/dist')].find((d) => existsSync(join(d, 'index.html')));
+const { server, ws } = await createServer({ workspace: arg('--workspace'), builtinReferences, webDir });
 await server.connect(new StdioServerTransport());
 // stdout carries the protocol; diagnostics go to stderr
 console.error(`amr-studio MCP ready · workspace ${ws.root} · ${ws.catalog.references.length} reference model(s)`);
