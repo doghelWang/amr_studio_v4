@@ -207,6 +207,36 @@ function allocate(p: Project, spec: AmrSpec, explicit: Set<string>): CompileResu
   return derived;
 }
 
+export interface NewModelOptions {
+  name: string;
+  /** catalog template ids */
+  chassis: string;
+  wheels?: string[];
+  controller?: string;
+  /** a variant of the navigation function slot (e.g. NAVI_SLAM); its sensor is bound later */
+  navigation?: { slot: string; variant: string };
+  vendor?: string;
+  materialCode?: string;
+  version?: string;
+}
+
+/** The spec for a new vehicle started from scratch (what the web UI's "new model" and a conversation both start from). */
+export function newModelSpec(o: NewModelOptions): AmrSpec {
+  const identity: Record<string, Scalar> = {};
+  if (o.vendor) identity['general/vender_name'] = o.vendor;
+  if (o.materialCode) identity['general/material_code'] = o.materialCode;
+  if (o.version) identity['general/version_info'] = o.version;
+  return {
+    amr: o.name,
+    modules: [
+      { template: o.chassis, ...(Object.keys(identity).length ? { params: identity } : {}) },
+      ...(o.wheels ?? []).map((template) => ({ template })),
+      ...(o.controller ? [{ template: o.controller }] : []),
+    ],
+    ...(o.navigation ? { functions: [{ slot: o.navigation.slot, variant: o.navigation.variant }] } : {}),
+  };
+}
+
 /**
  * Build the model described by `spec` on top of `base` (bytes of a .cmodel; the catalog's blank model when omitted).
  * Throws SpecError naming the spec path of the first problem. Nothing is written to disk.

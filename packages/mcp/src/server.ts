@@ -267,12 +267,12 @@ export function createServer(ws: Workspace, opts: ServerOptions = {}): McpServer
     return ok(`Spec for ${p.name}${r.notes.length ? ` (${r.notes.length} note(s): values a template cannot hold)` : ''}`, { spec: YAML.stringify(r.spec, { lineWidth: 0 }), notes: r.notes.slice(0, 80) });
   }));
 
-  const OpSchema = z.object({ op: z.enum(['add', 'copy', 'remove', 'rename', 'enable', 'set', 'pose', 'link', 'unlink', 'addFunction', 'setFunction', 'removeFunction']) }).passthrough();
+  const OpSchema = z.object({ op: z.enum(['add', 'copy', 'shape', 'remove', 'rename', 'enable', 'set', 'pose', 'link', 'unlink', 'addFunction', 'setFunction', 'removeFunction']) }).passthrough();
   server.registerTool('edit_model', {
     title: 'Edit model',
     description: [
       'Apply a list of edits to the open model, all or nothing. Operations:',
-      '{op:"set", module, path, value} · {op:"pose", module, x,y,z,roll,pitch,yaw, parent} · {op:"link"|"unlink", a:"module.port", b:"module.port"}',
+      '{op:"set", module, path, value} · {op:"pose", module, x,y,z,roll,pitch,yaw, parent} · {op:"shape", module, l?,w?,h?} (outline, mm) · {op:"link"|"unlink", a:"module.port", b:"module.port"}',
       '{op:"add", template, name?, names?, group?} · {op:"copy", module, name, pose?} · {op:"remove"|"enable"|"rename", module, enabled?, to?}',
       '{op:"addFunction", slot, variant, params} · {op:"setFunction", id, params} · {op:"removeFunction", id}',
       'source: "spec" when the user stated the values, "assumed" when they are your proposal (they must then be confirmed).',

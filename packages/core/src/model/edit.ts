@@ -101,6 +101,36 @@ export function setDisabled(p: Project, m: ModuleRef, disabled: boolean): void {
   touch(p, 'comp');
 }
 
+/**
+ * Change a module's outline (mm). A box takes length / width / height; a cylinder's diameter is its length
+ * (and width); a sphere has only a diameter. The shape kind itself does not change.
+ */
+export function setShape(p: Project, m: ModuleRef, size: { l?: number; w?: number; h?: number }): void {
+  const s = m.comp.general_attr?.module_shape;
+  if (!s || !(s.box || s.cylinder || s.sphere)) throw new EditError(`${nameOf(m.comp)} has no shape to change`);
+  const ok = (v: number | undefined, what: string) => {
+    if (v === undefined) return undefined;
+    if (!Number.isFinite(v) || v < 0) throw new EditError(`${what} must be a number of mm, 0 or more`);
+    return Math.round(v);
+  };
+  const l = ok(size.l, 'Length'), w = ok(size.w, 'Width'), h = ok(size.h, 'Height');
+  if (s.box) {
+    if (l !== undefined) s.box.size_len = l;
+    if (w !== undefined) s.box.size_width = w;
+    if (h !== undefined) s.box.size_height = h;
+  } else if (s.cylinder) {
+    if (l !== undefined && w !== undefined && l !== w) throw new EditError('A cylinder has one diameter: length and width must match');
+    const d = l ?? w;
+    if (d !== undefined) s.cylinder.diameter = d;
+    if (h !== undefined) s.cylinder.height = h;
+  } else if (s.sphere) {
+    const d = l ?? w ?? h;
+    if ([l, w, h].some((v) => v !== undefined && v !== d)) throw new EditError('A sphere has one diameter');
+    if (d !== undefined) s.sphere.diameter = d;
+  }
+  touch(p, 'comp');
+}
+
 /** Throws unless `name` is a valid module name that no other module (other than `except`) uses. */
 export function assertNameFree(p: Project, name: string, except?: ModuleRef): void {
   if (!name.trim()) throw new EditError('A module name cannot be empty');

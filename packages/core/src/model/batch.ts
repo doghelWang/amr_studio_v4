@@ -5,7 +5,7 @@
 import { restore, snapshot, type Project } from '../codec/cmodel';
 import type { Catalog } from '../catalog/index';
 import { addFunction, removeFunction, setFunctionParam } from '../functions/index';
-import { addTemplate, assertNameFree, EditError, link, removeModule, renameModule, setAttr, setDisabled, unlink } from './edit';
+import { addTemplate, assertNameFree, EditError, link, setShape, removeModule, renameModule, setAttr, setDisabled, unlink } from './edit';
 import { findModule, interfacesOf, nameOf, poseOf, uuidOf, type ModuleRef, type Scalar } from './view';
 
 export type Source = 'spec' | 'assumed' | 'derived' | 'template' | 'edit';
@@ -13,6 +13,7 @@ export type Source = 'spec' | 'assumed' | 'derived' | 'template' | 'edit';
 export type Op =
   | { op: 'add'; template: string; name?: string; names?: Record<string, string>; group?: string; sys?: string }
   | { op: 'remove'; module: string }
+  | { op: 'shape'; module: string; l?: number; w?: number; h?: number }
   | { op: 'copy'; module: string; name: string; pose?: Partial<Record<'x' | 'y' | 'z' | 'roll' | 'pitch' | 'yaw', number>> }
   | { op: 'rename'; module: string; to: string }
   | { op: 'enable'; module: string; enabled: boolean }
@@ -79,6 +80,10 @@ function applyOne(p: Project, op: Op, catalog: Catalog | undefined, r: BatchResu
       r.added.push(op.name.trim());
       return;
     }
+    case 'shape':
+      setShape(p, mod(p, op.module), { l: op.l, w: op.w, h: op.h });
+      for (const k of ['l', 'w', 'h'] as const) if (op[k] !== undefined) r.written.push({ module: op.module, path: `shape/${k}`, value: op[k]! });
+      return;
     case 'remove':
       removeModule(p, mod(p, op.module));
       r.removed.push(op.module);
