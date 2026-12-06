@@ -1,3 +1,4 @@
+/** Screen 底盘与动力 (chassis & drive): outline, Idle/Full Load parameter pairs side by side, and each wheel's drive train. */
 import { useMemo } from 'react';
 import {
   applyOps, driveTrains, findModule, nameOf, rows, setAttr, shapeOf, vehicleSummary, type AttrRow, type Scalar,

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** The `amr` command line: info, params, check, diff, set, json, build (spec → cmodel) and extract (cmodel → spec). */
 /** `amr` — command-line front end to @amr/core. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';

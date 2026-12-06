@@ -1,3 +1,4 @@
+/** Left pane: every module grouped by type, with its worst finding as a marker. */
 import { useMemo, useState } from 'react';
 import { mainTypeOf, modules, nameOf, productOf, subTypeOf, type Level } from '@amr/core';
 import { typeLabel, useT } from '../i18n';

@@ -1,3 +1,4 @@
+/** New-model form: identity plus chassis, wheel set, controller and navigation from the library, compiled through the spec compiler. */
 import { useEffect, useMemo, useState } from 'react';
 import { compileSpec, modules, newModelSpec, openCmodel, slots, type Catalog, type CatalogEntry } from '@amr/core';
 import { useErrorText, useT } from '../i18n';

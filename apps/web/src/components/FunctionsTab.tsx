@@ -1,3 +1,4 @@
+/** Screen 功能映射 (functions): add, remove and set function instances from the capability library. */
 import { useMemo, useState } from 'react';
 import {
   applyOps, checkReference, findModule, instances, modules, nameOf, slots, type Instance, type ParamSpec, type Scalar, type SlotSpec,

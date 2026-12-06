@@ -1,3 +1,4 @@
+/** Public API of @amr/core (everything the CLI, MCP server, Worker and web UI use). */
 export * from './proto/index';
 export * from './codec/cmodel';
 export * from './model/view';

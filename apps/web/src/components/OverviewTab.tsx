@@ -1,3 +1,4 @@
+/** Screen 概览 (overview): identity (stored on the chassis), size, composition and open problems. */
 import { useMemo } from 'react';
 import { findModule, instances, setAttr, vehicleSummary, type Scalar } from '@amr/core';
 import { typeLabel, useMessage, useRuleTitle, useT } from '../i18n';

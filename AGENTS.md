@@ -1,6 +1,6 @@
 # AMR Studio v5
 
-`npm test` · `npm run lint` · `npm run typecheck` (CI runs all three; lint = rules in `tests/repo/`).
+`npm run map` prints an overview of the repo generated from the code (start there). `npm test` · `npm run lint` · `npm run typecheck` (CI runs all three; lint = rules in `tests/repo/`).
 
 - `fixtures/*.cmodel` are real vendor files and the ground truth. When a doc, a rule or your assumption disagrees with them, they win: pin the real behaviour with a test.
 - Never invent a parameter value, type, default or relationship, and never derive one from a module's name. Missing stays missing (or is reported); it is not guessed.

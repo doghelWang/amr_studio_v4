@@ -1,3 +1,4 @@
+/** App state (zustand): the open project, all-or-nothing edits with undo/redo, selection, screen, language and theme. */
 import { create } from 'zustand';
 import { localize } from './messages-zh';
 import {

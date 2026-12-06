@@ -20,6 +20,7 @@
     "amr": "tsx packages/cli/src/main.ts",
     "mcpb": "node scripts/build-mcpb.mjs",
     "mcp": "tsx packages/mcp/src/main.ts",
+    "map": "tsx scripts/repo-map.ts",
     "e2e:all": "npm run build && node apps/web/e2e/walkthrough.cjs && node apps/worker/test/workerd-e2e.mjs && npm run mcpb"
   },
   "devDependencies": {

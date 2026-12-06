@@ -1,3 +1,4 @@
+/** Open and save a .cmodel: decode its three model files into proto messages, re-encode only what was edited, keep MD5s right. */
 import { zipSync } from 'fflate';
 import { CmodelError, DESC_FILE, md5Hex, readContainer, type FileDescEntry } from './container';
 export { CmodelError, DESC_FILE, md5Hex, readContainer, type Container, type FileDescEntry } from './container';

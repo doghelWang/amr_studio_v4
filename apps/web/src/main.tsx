@@ -1,3 +1,4 @@
+/** Browser entry point: applies the saved theme and language, then renders the app. */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';

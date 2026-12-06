@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** Entry point of the MCP server over stdio (what Claude Desktop starts from the .mcpb extension). */
 /**
  * AMR Studio MCP server over stdio.
  *   amr-mcp [--workspace <dir>]        (or AMR_WORKSPACE; default ~/AMRStudio)

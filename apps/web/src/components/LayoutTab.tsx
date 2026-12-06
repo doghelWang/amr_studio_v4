@@ -1,3 +1,4 @@
+/** Screen 布局 (layout): top / side / front views from real shapes and poses, lidar fields of view, non-overlapping labels. */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { layoutItems, type LayoutItem } from '@amr/core';
 import { typeLabel, useT } from '../i18n';

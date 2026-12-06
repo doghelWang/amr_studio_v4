@@ -1,3 +1,4 @@
+/** Screen 装备工坊 (modules): every parameter of the selected module, editable; rename, copy, enable, remove. */
 import { useEffect, useMemo, useState } from 'react';
 import {
   applyOps, interfacesOf, mainTypeOf, modules, nameOf, portIndex, portLabel, productOf, removeModule, renameModule, rows, setAttr,

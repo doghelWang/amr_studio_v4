@@ -1,3 +1,4 @@
+/** A small input that commits on blur or Enter and shows why a value was rejected. */
 import { useEffect, useState } from 'react';
 import type { Scalar } from '@amr/core';
 

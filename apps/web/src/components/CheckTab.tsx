@@ -1,3 +1,4 @@
+/** Screen 校验与导出 (check & export): summary, every finding with its rule title, and export. */
 import { useMemo, useState } from 'react';
 import { findModule, instances, links, modules, type Level } from '@amr/core';
 import { useMessage, useRuleTitle, useT } from '../i18n';

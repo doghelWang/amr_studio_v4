@@ -1,3 +1,4 @@
+/** Screens 对比 (compare two models) and 模块库 (module library: browse, filter, add). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addTemplate, diffProjects, openCmodel, type CatalogEntry, type Change, type Project } from '@amr/core';
 import { typeLabel, useErrorText, useT } from '../i18n';

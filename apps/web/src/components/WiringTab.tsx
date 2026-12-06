@@ -1,3 +1,4 @@
+/** Screen 接线 (wiring): buses and links, new connections, and the interface matrix with in-place parameter edits. */
 import { useMemo, useState } from 'react';
 import {
   buses, compatiblePorts, findModule, ifaceValue, interfacesOf, link, links, mainTypeOf, modules, nameOf, portLabel, portRows, setAttr,

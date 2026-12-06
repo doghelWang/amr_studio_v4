@@ -1,3 +1,4 @@
+/** Language and colour theme switches. */
 import { useT } from '../i18n';
 import { useStore, type Theme } from '../store';
 

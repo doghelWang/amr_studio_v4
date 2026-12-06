@@ -1,3 +1,4 @@
+/** The web app shell: welcome page, header (undo, save, export, language, theme), step navigation and the screens. */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { modules } from '@amr/core';
 import { deleteProject, listProjects, loadProject, saveProject, type SavedProject } from './api';

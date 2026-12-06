@@ -156,6 +156,20 @@ describe('vendor model invariants (every real model satisfies them; generated mo
   });
 });
 
+describe('the repository explains itself (npm run map is generated from these)', () => {
+  it('every source file starts with a comment saying what it is for', () => {
+    const missing = SOURCES.filter((f) => !/^(#![^\n]*\n)?\s*(\/\*\*|\/\/)/.test(readFileSync(f, 'utf8')));
+    expect(missing).toEqual([]);
+  });
+
+  it('npm run map produces the overview', async () => {
+    const { repoMap } = await import('../../scripts/repo-map');
+    const map = await repoMap();
+    expect(map).toMatch(/^# AMR Studio \d+\.\d+\.\d+/);
+    for (const part of ['## Commands', '## Check rules', '## MCP tools', '## Tests', 'fixtures/']) expect(map).toContain(part);
+  }, 30000);
+});
+
 describe('repository hygiene', () => {
   const TEXT = tracked().filter((f) => /\.(md|ts|tsx|mjs|cjs|js|json|yaml|yml|proto|html|css|txt)$/.test(f) && !f.includes('/generated/'));
 
