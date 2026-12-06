@@ -62,7 +62,7 @@ const manifest = {
     mcp_config: { command: 'node', args: ['${__dirname}/server/index.mjs', '--workspace', '${user_config.workspace}'], env: {} },
   },
   user_config: {
-    workspace: { type: 'directory', title: 'Workspace folder', description: 'Where models, revisions and reference models are kept.', required: true, default: '${HOME}/AMRStudio' },
+    workspace: { type: 'directory', title: 'Workspace folder', description: 'Where models, revisions and reference models are kept (default ~/AMRStudio).', required: false, default: '${HOME}/AMRStudio' },
   },
   tools,
   prompts: [{ name: 'new_amr', description: 'Interview checklist for a new AMR', arguments: ['name', 'like'], text: 'Interview for a new AMR model' }],
