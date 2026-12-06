@@ -1,11 +1,11 @@
 # AMR Studio v5
 
-Also an MCP server: Claude builds and checks `.cmodel` files from a conversation, locally on the Mac (`npm run mcpb`, then open `dist/amr-studio.mcpb` in Claude Desktop) or remotely on Cloudflare (`/mcp`, enabled by the `AMR_MCP_TOKEN` secret).
+Also an MCP server: Claude builds and checks `.cmodel` files from a conversation, locally on macOS or Windows (`npm run mcpb`, then open `dist/amr-studio.mcpb` in Claude Desktop) or remotely on Cloudflare (`/mcp`, enabled by the `AMR_MCP_TOKEN` secret).
 
 Inspect, edit, validate and compare AMR `.cmodel` files. One TypeScript core (`@amr/core`) runs in the browser, the CLI and the Cloudflare Worker.
 
 ```
-npm install
+npm ci               # Node >=22.18 (.nvmrc); `npm run map` for an overview
 npm run gen          # schema + catalog from proto/ and catalog/
 npm test             # all tests; npm run lint / npm run typecheck as in CI
 npm run mcpb         # Claude Desktop extension → dist/amr-studio.mcpb

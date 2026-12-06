@@ -162,11 +162,28 @@ describe('the repository explains itself (npm run map is generated from these)',
     expect(missing).toEqual([]);
   });
 
+  it('a fresh clone has everything: every package any of our files imports is declared in a package.json', () => {
+    // playwright once worked only on a machine that happened to have it installed globally
+    const manifests = ['package.json', ...tracked('packages/*/package.json', 'apps/*/package.json')].map((f) => JSON.parse(readFileSync(f, 'utf8')));
+    const declared = new Set(manifests.flatMap((m) => [m.name, ...Object.keys({ ...m.dependencies, ...m.devDependencies, ...m.peerDependencies })]));
+    const files = tracked().filter((f) => /\.(ts|tsx|mjs|cjs|js)$/.test(f) && !f.includes('/generated/') && !f.startsWith('catalog/'));
+    const missing = new Set<string>();
+    for (const f of files) {
+      for (const m of code(f).matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\brequire\(\s*)['"]([^'"]+)['"]/g)) {
+        const spec = m[1];
+        if (/^(\.|\/|node:|cloudflare:|virtual:)/.test(spec)) continue;
+        const name = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+        if (!declared.has(name)) missing.add(`${name} (${f})`);
+      }
+    }
+    expect([...missing]).toEqual([]);
+  });
+
   it('npm run map produces the overview', async () => {
     const { repoMap } = await import('../../scripts/repo-map');
     const map = await repoMap();
     expect(map).toMatch(/^# AMR Studio \d+\.\d+\.\d+/);
-    for (const part of ['## Commands', '## Check rules', '## MCP tools', '## Tests', 'fixtures/']) expect(map).toContain(part);
+    for (const part of ['## Set up on a new computer', '## Commands', '## Check rules', '## MCP tools', '## Tests', 'fixtures/']) expect(map).toContain(part);
   }, 30000);
 });
 
