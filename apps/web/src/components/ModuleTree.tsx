@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { mainTypeOf, modules, nameOf, productOf, subTypeOf, type Level } from '@amr/core';
+import { typeLabel, useT } from '../i18n';
 import { idOf, useStore } from '../store';
 
 /** Left pane: every module, grouped by main type, with its worst finding as a marker. */
 export function ModuleTree() {
-  const { project, rev, report, selected, select } = useStore();
+  const t = useT();
+  const { project, rev, report, selected, select, tab } = useStore();
   const [q, setQ] = useState('');
 
   const groups = useMemo(() => {
@@ -30,17 +32,17 @@ export function ModuleTree() {
 
   return (
     <aside className="tree">
-      <input className="search" placeholder="Search modules…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search modules" />
+      <input className="search" placeholder={t('tree.search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('tree.search')} />
       <div className="tree-list">
-        {groups.length === 0 && <p className="muted pad">{project && modules(project).length === 0 ? 'This model has no modules yet. Add some from the Catalog tab.' : 'No module matches.'}</p>}
+        {groups.length === 0 && <p className="muted pad">{project && modules(project).length === 0 ? t('tree.empty') : t('tree.noMatch')}</p>}
         {groups.map(([main, items]) => (
           <div key={main}>
-            <h4>{main} <span className="muted">{items.length}</span></h4>
+            <h4 title={main}>{typeLabel(t, main)} <span className="muted">{items.length}</span></h4>
             {items.map((m) => (
               <button
                 key={m.id}
                 className={`item${selected === m.id ? ' on' : ''}${m.disabled ? ' off' : ''}`}
-                onClick={() => select(m.id, 'properties')}
+                onClick={() => select(m.id, tab === 'catalog' ? 'properties' : undefined)}
                 title={`${m.name} · ${m.sub}${m.product ? ' · ' + m.product : ''}`}
               >
                 <span className={`mark ${m.level ?? ''}`} />

@@ -53,6 +53,10 @@ describe('layout', () => {
     expect(laser.pose).toMatchObject({ x: -395, y: -95, z: 196 });
     expect(laser.shape?.kind).toBe('cylinder');
   });
+  it('a model that states only the range actually used still has a field of view; an unstated distance stays unstated', () => {
+    const laser = layoutItems(open('diff-2lidar')).find((i) => i.name === 'laser-front')!;
+    expect(laser.fov).toEqual({ start: -180, end: 180, range90: undefined, range10: undefined });
+  });
   it('modules without scan parameters have no field of view', () => {
     expect(layoutItems(open('mq-q3')).find((i) => i.name === 'battery')!.fov).toBeUndefined();
   });

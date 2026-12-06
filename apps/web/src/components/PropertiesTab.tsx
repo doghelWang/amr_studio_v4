@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  interfacesOf, mainTypeOf, modules, nameOf, portIndex, portLabel, productOf, removeModule, rows, setAttr, setDisabled, subTypeOf, uuidOf,
-  vendorOf, type AttrRow, type Finding, type Scalar,
+  applyOps, interfacesOf, mainTypeOf, modules, nameOf, portIndex, portLabel, productOf, removeModule, renameModule, rows, setAttr,
+  setDisabled, subTypeOf, uuidOf, vendorOf, type AttrRow, type Finding, type Scalar,
 } from '@amr/core';
-import { selectedModule, useStore } from '../store';
+import { typeLabel, useRuleTitle, useT } from '../i18n';
+import { idOf, selectedModule, useStore } from '../store';
+
+const NUMERIC = ['int32', 'uint32', 'int64', 'uint64', 'float', 'double'];
 
 /** One parameter. Commits on blur / Enter / change; a rejected value is shown next to the field and nothing is saved. */
-function Field({ row, moduleNames, onCommit, finding }: { row: AttrRow; moduleNames?: Map<string, string>; onCommit: (v: Scalar) => string | null; finding?: Finding }) {
+export function Field({ row, moduleNames, onCommit, finding }: { row: AttrRow; moduleNames?: Map<string, string>; onCommit: (v: Scalar) => string | null; finding?: Finding }) {
+  const t = useT();
   const [draft, setDraft] = useState(String(row.value));
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setDraft(String(row.value)); setError(null); }, [row.value]);
@@ -25,7 +29,7 @@ function Field({ row, moduleNames, onCommit, finding }: { row: AttrRow; moduleNa
   if (row.key === 'parentNodeUuid' && moduleNames) {
     editor = (
       <select value={String(row.value)} disabled={disabled} onChange={(e) => commit(e.target.value)} aria-label={label}>
-        {!moduleNames.has(String(row.value)) && <option value={String(row.value)}>{row.value ? `missing (${String(row.value).slice(0, 8)}…)` : '(none)'}</option>}
+        {!moduleNames.has(String(row.value)) && <option value={String(row.value)}>{row.value ? t('mod.missingParent', { id: String(row.value).slice(0, 8) }) : t('mod.noneParent')}</option>}
         {[...moduleNames].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select>
     );
@@ -34,12 +38,12 @@ function Field({ row, moduleNames, onCommit, finding }: { row: AttrRow; moduleNa
   } else if (row.options?.length) {
     editor = (
       <select value={String(row.value)} disabled={disabled} onChange={(e) => commit(e.target.value)} aria-label={label}>
-        {!row.options.some((o) => o.key === row.value) && <option value={String(row.value)}>{String(row.value) || '(not set)'}</option>}
+        {!row.options.some((o) => o.key === row.value) && <option value={String(row.value)}>{String(row.value) || t('mod.notSet')}</option>}
         {row.options.map((o) => <option key={o.key} value={o.key}>{o.desc && o.desc !== o.key && o.desc.trim().length > 1 ? `${o.key} — ${o.desc}` : o.key}</option>)}
       </select>
     );
   } else {
-    const numeric = ['int32', 'uint32', 'int64', 'uint64', 'float', 'double'].includes(row.type);
+    const numeric = NUMERIC.includes(row.type);
     editor = (
       <input
         type="text" inputMode={numeric ? 'decimal' : 'text'} value={draft} disabled={disabled} aria-label={label}
@@ -53,9 +57,9 @@ function Field({ row, moduleNames, onCommit, finding }: { row: AttrRow; moduleNa
   const hint = row.min !== undefined && row.max !== undefined && row.max > row.min ? `${row.min} … ${row.max}` : '';
   return (
     <div className={`field${error || outOfRange || finding ? ' bad' : ''}${row.hidden ? ' hidden-attr' : ''}`} style={{ paddingLeft: 12 + row.depth * 18 }} data-path={row.path}>
-      <label title={row.path}>{label}{row.required && <i className="req" title="Required">*</i>}<small>{row.key !== label ? row.key : ''}</small></label>
+      <label title={row.path}>{label}{row.required && <i className="req" title={t('mod.required')}>*</i>}<small>{row.key !== label ? row.key : ''}</small></label>
       <div className="control">{editor}{row.unit && <span className="unit">{row.unit}</span>}</div>
-      <div className="note">{error ?? finding?.message ?? (outOfRange ? `Outside ${hint}` : hint)}</div>
+      <div className="note">{error ?? finding?.message ?? (outOfRange ? t('mod.outside', { range: hint }) : hint)}</div>
     </div>
   );
 }
@@ -70,6 +74,8 @@ function Section({ title, count, children, open = true }: { title: string; count
 }
 
 export function PropertiesTab() {
+  const t = useT();
+  const rule = useRuleTitle();
   const { project, rev, selected, edit, select, report, notify, setTab } = useStore();
   const [showHidden, setShowHidden] = useState(false);
   const m = selectedModule({ project, selected });
@@ -84,7 +90,7 @@ export function PropertiesTab() {
   }, [project, m, rev]);
 
   if (!project) return null;
-  if (!m || !data) return <p className="empty">Select a module on the left to see and edit its parameters.</p>;
+  if (!m || !data) return <p className="empty">{t('mod.selectHint')}</p>;
 
   const name = nameOf(m.comp);
   const findings = (report?.findings ?? []).filter((f) => f.module === name);
@@ -99,12 +105,28 @@ export function PropertiesTab() {
   const hiddenCount = data.all.length - data.all.filter((r) => !r.hidden).length;
 
   const onDelete = () => {
-    if (!confirm(`Remove "${name}" and all its connections?`)) return;
+    if (!confirm(t('mod.removeConfirm', { name }))) return;
     let dangling = 0;
     const err = edit((p) => { dangling = removeModule(p, m).length; });
     if (err) return notify('error', err);
     select(null);
-    if (dangling) { notify('error', `${dangling} function binding(s) still refer to "${name}". See Validate.`); setTab('validate'); }
+    if (dangling) { notify('error', t('mod.dangling', { n: dangling, name })); setTab('validate'); }
+  };
+  const onRename = () => {
+    const to = prompt(t('mod.renameTo'), name);
+    if (!to || to === name) return;
+    const err = edit((p) => renameModule(p, m, to));
+    if (err) notify('error', err);
+  };
+  const onCopy = () => {
+    const to = prompt(t('mod.copyName'), `${name}_2`);
+    if (!to) return;
+    let copy: string | null = null;
+    const err = edit((p) => { copy = applyOps(p, [{ op: 'copy', module: name, name: to }]).added[0]; });
+    if (err) return notify('error', err);
+    notify('ok', t('mod.copied', { name: to }));
+    const added = copy ? modules(project).find((x) => nameOf(x.comp) === copy) : undefined;
+    if (added) select(idOf(added));
   };
 
   return (
@@ -112,34 +134,36 @@ export function PropertiesTab() {
       <div className="props-head">
         <div>
           <h2>{name}</h2>
-          <p className="muted">{mainTypeOf(m.comp)} / {subTypeOf(m.comp)}{vendorOf(m.comp) && ` · ${vendorOf(m.comp)}`}{productOf(m.comp) && ` · ${productOf(m.comp)}`}</p>
+          <p className="muted">{typeLabel(t, mainTypeOf(m.comp))} · {mainTypeOf(m.comp)} / {subTypeOf(m.comp)}{vendorOf(m.comp) && ` · ${vendorOf(m.comp)}`}{productOf(m.comp) && ` · ${productOf(m.comp)}`}</p>
         </div>
         <span className="grow" />
-        <label className="check"><input type="checkbox" checked={!m.comp.bool_disable} onChange={(e) => edit((p) => setDisabled(p, m, !e.target.checked))} /> Enabled</label>
-        {hiddenCount > 0 && <label className="check"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Show {hiddenCount} hidden</label>}
-        <button className="ghost danger" onClick={onDelete}>Remove module</button>
+        <label className="check"><input type="checkbox" checked={!m.comp.bool_disable} onChange={(e) => edit((p) => setDisabled(p, m, !e.target.checked))} /> {t('mod.enabled')}</label>
+        {hiddenCount > 0 && <label className="check"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> {t('mod.showHidden', { n: hiddenCount })}</label>}
+        <button className="ghost" onClick={onRename}>{t('mod.rename')}</button>
+        <button className="ghost" onClick={onCopy}>{t('mod.copy')}</button>
+        <button className="ghost danger" onClick={onDelete}>{t('mod.remove')}</button>
       </div>
 
       {findings.length > 0 && (
         <ul className="findings inline">
-          {findings.map((f, i) => <li key={i} className={f.level}><b>{f.level}</b> {f.message}</li>)}
+          {findings.map((f, i) => <li key={i} className={f.level}><b>{t(`chk.level.${f.level}`)}</b> <span className="rtitle">{rule(f.rule)}</span> {f.message}</li>)}
         </ul>
       )}
 
-      <Section title="General" count={general.length}>{general.map(field)}</Section>
+      <Section title={t('mod.general')} count={general.length}>{general.map(field)}</Section>
       {privGroups.map((g) => {
         const rs = visible.filter((r) => r.section === 'private' && r.group === g);
         return <Section key={g} title={g} count={rs.length}>{rs.map(field)}</Section>;
       })}
-      {mounting.length > 0 && <Section title="Mounting" count={mounting.length}>{mounting.map(field)}</Section>}
-      <Section title="Interfaces" count={interfacesOf(m.comp).length}>
+      {mounting.length > 0 && <Section title={t('mod.mounting')} count={mounting.length}>{mounting.map(field)}</Section>}
+      <Section title={t('mod.interfaces')} count={interfacesOf(m.comp).length}>
         {interfacesOf(m.comp).map((iface) => {
           const rs = visible.filter((r) => r.section === 'interface' && r.group === iface.key);
           const peers = [...new Set(iface.linked_interface_uuid)].map((u) => data.idx.get(u)).filter((x) => x && x.iface !== iface).map((x) => portLabel(x!));
           return (
             <details key={iface.interface_uuid || iface.key} className="iface" open={peers.length > 0}>
-              <summary><b>{iface.key}</b> <span className="tag">{iface.type}</span> {peers.length ? <span className="peers">↔ {peers.join(', ')}</span> : <span className="muted">not connected</span>}</summary>
-              {rs.length ? rs.map(field) : <p className="muted pad">No parameters.</p>}
+              <summary><b>{iface.key}</b> <span className="tag">{iface.type}</span> {peers.length ? <span className="peers">↔ {peers.join(', ')}</span> : <span className="muted">{t('mod.notConnected')}</span>}</summary>
+              {rs.length ? rs.map(field) : <p className="muted pad">{t('mod.noParams')}</p>}
             </details>
           );
         })}

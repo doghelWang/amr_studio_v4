@@ -1,1 +1,0 @@
-export { ValidateTab } from './Tabs';

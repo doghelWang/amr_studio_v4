@@ -152,17 +152,20 @@ export function fovOf(m: ModuleRef): Fov | undefined {
     const r = live.find((x) => x.key === key);
     return r && typeof r.value === 'number' ? r.value : undefined;
   };
-  const start = num('scanRangeHorizonStart'), end = num('scanRangeHorizonEnd');
-  if (start === undefined || end === undefined || start === end) return undefined;
-  const usedStart = num('actualScanRangeHorizonStart'), usedEnd = num('actualScanRangeHorizonEnd');
+  const span = (a?: number, b?: number) => (a !== undefined && b !== undefined && a !== b ? { a, b } : undefined);
+  // vendor models sometimes leave the nominal range at 0…0 and fill in only the range actually used
+  const nominal = span(num('scanRangeHorizonStart'), num('scanRangeHorizonEnd'));
+  const used = span(num('actualScanRangeHorizonStart'), num('actualScanRangeHorizonEnd'));
+  const range = nominal ?? used;
+  if (!range) return undefined;
   const unit = (key: string) => live.find((x) => x.key === key)?.unit;
   const mm = (key: string) => {
     const v = num(key);
     return v === undefined || v <= 0 ? undefined : unit(key) === 'm' ? v * 1000 : v;
   };
   return {
-    start, end,
-    ...(usedStart !== undefined && usedEnd !== undefined && usedStart !== usedEnd ? { usedStart, usedEnd } : {}),
+    start: range.a, end: range.b,
+    ...(nominal && used ? { usedStart: used.a, usedEnd: used.b } : {}),
     range90: mm('scanDistence@90%'),
     range10: mm('scanDistence@10%'),
   };

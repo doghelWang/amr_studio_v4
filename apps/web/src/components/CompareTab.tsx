@@ -1,1 +1,0 @@
-export { CompareTab } from './Tabs';

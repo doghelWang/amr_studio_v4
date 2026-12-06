@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { LayoutItem } from '@amr/core';
+import { useT } from '../i18n';
+import { idOf } from '../store';
+
+const rad = (d: number) => (d * Math.PI) / 180;
+const css = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
+/**
+ * The same geometry as the plan views, in 3D: vehicle frame x forward, y left, z up (three.js is y-up, so the scene
+ * is rotated). Shapes are centred on each module's pose; lidar fields of view are drawn as flat sectors at the sensor.
+ */
+export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem[]; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void }) {
+  const t = useT();
+  const host = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const pick = useRef(onPick), open = useRef(onOpen);
+  pick.current = onPick; open.current = onOpen;
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch (err) {
+      setFailed((err as Error).message);
+      return;
+    }
+    renderer.setPixelRatio(window.devicePixelRatio);
+    el.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    const world = new THREE.Group();
+    world.rotation.x = -Math.PI / 2; // vehicle z up → three.js y up
+    scene.add(world);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.2));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    sun.position.set(1500, 3000, 2000);
+    scene.add(sun);
+
+    const accent = new THREE.Color(css('--accent', '#1f5fd1'));
+    const muted = new THREE.Color(css('--muted', '#667085'));
+    const meshes: { mesh: THREE.Mesh; id: string }[] = [];
+    let extent = 500;
+    for (const it of items) {
+      const s = it.shape;
+      const id = idOf(it.module);
+      const isBody = it.type === 'chassis';
+      const material = new THREE.MeshStandardMaterial({
+        color: id === selected ? accent : isBody ? muted : new THREE.Color().setHSL((hash(it.type) % 360) / 360, 0.45, 0.55),
+        transparent: isBody, opacity: isBody ? 0.25 : it.enabled ? 1 : 0.35,
+      });
+      let geom: THREE.BufferGeometry;
+      if (!s) geom = new THREE.SphereGeometry(12);
+      else if (s.kind === 'box') geom = new THREE.BoxGeometry(s.l || 1, s.w || 1, s.h || 1);
+      else if (s.kind === 'cylinder') { geom = new THREE.CylinderGeometry(s.l / 2, s.l / 2, s.h || 1, 24); geom.rotateX(Math.PI / 2); }
+      else geom = new THREE.SphereGeometry(s.l / 2 || 6, 16, 12);
+      const mesh = new THREE.Mesh(geom, material);
+      mesh.position.set(it.pose.x, it.pose.y, it.pose.z);
+      mesh.rotation.set(rad(it.pose.roll), rad(it.pose.pitch), rad(it.pose.yaw), 'ZYX');
+      world.add(mesh);
+      if (isBody) {
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geom), new THREE.LineBasicMaterial({ color: muted }));
+        edges.position.copy(mesh.position);
+        edges.rotation.copy(mesh.rotation);
+        world.add(edges);
+      }
+      meshes.push({ mesh, id });
+      extent = Math.max(extent, Math.abs(it.pose.x) + (s?.l ?? 0), Math.abs(it.pose.y) + (s?.w ?? 0));
+      if (it.fov && it.enabled) {
+        const f = it.fov;
+        // no stated distance: a small sector, so it is not mistaken for the sensor's range
+        const known = f.range90 ?? f.range10;
+        const r = known ? Math.min(known, extent * 3) : extent * 0.8;
+        const from = f.usedStart ?? f.start, to = f.usedEnd ?? f.end;
+        const sector = new THREE.Mesh(
+          new THREE.CircleGeometry(r, 48, rad(it.pose.yaw + from), rad(to - from)),
+          new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: known ? 0.12 : 0.07, side: THREE.DoubleSide, depthWrite: false }),
+        );
+        sector.position.set(it.pose.x, it.pose.y, it.pose.z);
+        world.add(sector);
+      }
+    }
+    const grid = new THREE.GridHelper(extent * 4, 20, muted, muted);
+    (grid.material as THREE.Material).opacity = 0.25;
+    (grid.material as THREE.Material).transparent = true;
+    scene.add(grid);
+
+    const camera = new THREE.PerspectiveCamera(40, 1, 10, extent * 40);
+    camera.position.set(-extent * 1.6, extent * 1.4, extent * 1.6);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, 0);
+
+    const resize = () => {
+      const w = el.clientWidth, h = el.clientHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / Math.max(h, 1);
+      camera.updateProjectionMatrix();
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(el);
+
+    const ray = new THREE.Raycaster();
+    const hit = (e: MouseEvent) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      const found = ray.intersectObjects(meshes.map((m) => m.mesh))[0];
+      return found ? meshes.find((m) => m.mesh === found.object)?.id : undefined;
+    };
+    let down = { x: 0, y: 0 };
+    const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; };
+    const onUp = (e: PointerEvent) => { if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) { const id = hit(e); if (id) pick.current(id); } };
+    const onDbl = (e: MouseEvent) => { const id = hit(e); if (id) open.current(id); };
+    renderer.domElement.addEventListener('pointerdown', onDown);
+    renderer.domElement.addEventListener('pointerup', onUp);
+    renderer.domElement.addEventListener('dblclick', onDbl);
+
+    let frame = 0;
+    const loop = () => { controls.update(); renderer.render(scene, camera); frame = requestAnimationFrame(loop); };
+    loop();
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+      controls.dispose();
+      renderer.domElement.removeEventListener('pointerdown', onDown);
+      renderer.domElement.removeEventListener('pointerup', onUp);
+      renderer.domElement.removeEventListener('dblclick', onDbl);
+      scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
+      renderer.dispose();
+      el.removeChild(renderer.domElement);
+    };
+  }, [items, selected]);
+
+  if (failed) return <p className="empty">{t('lay.failed3d', { msg: failed })}</p>;
+  return <div ref={host} className="scene3d" data-testid="scene3d" />;
+}
+
+function hash(s: string): number {
+  let h = 0;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h;
+}

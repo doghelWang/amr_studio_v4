@@ -4,7 +4,27 @@ import {
   type Catalog, type ModuleRef, type Project, type Report, type Snapshot,
 } from '@amr/core';
 
-export type Tab = 'properties' | 'wiring' | 'functions' | 'validate' | 'compare' | 'catalog';
+export type Tab = 'overview' | 'chassis' | 'properties' | 'layout' | 'wiring' | 'functions' | 'validate' | 'compare' | 'catalog';
+export const TAB_ORDER: Tab[] = ['overview', 'chassis', 'properties', 'layout', 'wiring', 'functions', 'validate', 'compare', 'catalog'];
+export type Lang = 'zh' | 'en';
+export type Theme = 'system' | 'light' | 'dark';
+
+/** Per-browser conveniences; storage can be missing or throw (private windows), so every access is guarded. */
+const stored = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
+  try {
+    const v = localStorage.getItem(key) as T | null;
+    return v && allowed.includes(v) ? v : fallback;
+  } catch {
+    return fallback;
+  }
+};
+const remember = (key: string, value: string) => {
+  try { localStorage.setItem(key, value); } catch { /* not kept: fine */ }
+};
+export function applyTheme(theme: Theme): void {
+  if (theme === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
 export interface Toast { kind: 'ok' | 'error'; text: string; id: number }
 
 interface State {
@@ -21,6 +41,10 @@ interface State {
   compare: Project | null;
   catalog: Catalog | null;
   toast: Toast | null;
+  lang: Lang;
+  theme: Theme;
+  /** the new-model form is open */
+  creating: boolean;
 
   open(bytes: Uint8Array, name: string): void;
   close(): void;
@@ -35,18 +59,42 @@ interface State {
   markSaved(): void;
   ensureCatalog(): Promise<Catalog>;
   notify(kind: Toast['kind'], text: string): void;
+  setLang(lang: Lang): void;
+  setTheme(theme: Theme): void;
+  setCreating(on: boolean): void;
+  /** Open a model built in memory (new model): it counts as unsaved. */
+  openProject(project: Project): void;
 }
 
 const LIMIT = 50;
 let toastId = 0;
 
 export const useStore = create<State>((set, get) => ({
-  project: null, rev: 0, report: null, selected: null, tab: 'properties', undo: [], redo: [], unsaved: false,
+  project: null, rev: 0, report: null, selected: null, tab: 'overview', undo: [], redo: [], unsaved: false,
   compare: null, catalog: null, toast: null,
+  lang: stored<Lang>('amr.lang', ['zh', 'en'], 'zh'),
+  theme: stored<Theme>('amr.theme', ['system', 'light', 'dark'], 'system'),
+  creating: false,
 
   open(bytes, name) {
     const project = openCmodel(bytes, name);
-    set({ project, rev: 0, report: validate(project), selected: null, tab: 'properties', undo: [], redo: [], unsaved: false, compare: null });
+    set({ project, rev: 0, report: validate(project), selected: null, tab: 'overview', undo: [], redo: [], unsaved: false, compare: null, creating: false });
+  },
+  openProject(project) {
+    set({ project, rev: 0, report: validate(project), selected: null, tab: 'overview', undo: [], redo: [], unsaved: true, compare: null, creating: false });
+  },
+  setLang(lang) {
+    remember('amr.lang', lang);
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    set({ lang });
+  },
+  setTheme(theme) {
+    remember('amr.theme', theme);
+    applyTheme(theme);
+    set({ theme });
+  },
+  setCreating(creating) {
+    set({ creating });
   },
   close() {
     set({ project: null, report: null, selected: null, undo: [], redo: [], unsaved: false, compare: null });
