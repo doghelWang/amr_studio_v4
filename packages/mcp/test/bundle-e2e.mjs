@@ -51,7 +51,9 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto(address);
 await page.locator('.bar').waitFor({ timeout: 15000 });
-assert.match(await page.locator('.bar').innerText(), /BUNDLE-DEMO[\s\S]*5 modules/);
+// the studio opens in Chinese by default, on the overview
+assert.match(await page.locator('.bar').innerText(), /BUNDLE-DEMO[\s\S]*5 个模块/);
+await page.locator('[role="tab"]', { hasText: '装备工坊' }).click();
 await page.locator('.tree .item', { hasText: 'laser-Front' }).click();
 await page.locator('.props h2', { hasText: 'laser-Front' }).waitFor();
 await page.screenshot({ path: join(shots, 'studio-bundle-demo.png') });
@@ -59,7 +61,7 @@ step('model opened in the studio web UI');
 // an edit saved in the studio becomes a revision the MCP tools see
 const field = page.locator('.field[data-path="struct/locCoordX"] input');
 await field.fill('420'); await field.blur();
-await page.getByRole('button', { name: 'Save to server' }).click();
+await page.getByRole('button', { name: '保存到服务器' }).click();
 await page.locator('.toast.ok').waitFor();
 const [, hist] = await call('history');
 assert.equal(hist.at(-1).tool, 'studio');

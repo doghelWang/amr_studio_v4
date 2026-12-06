@@ -24,6 +24,7 @@ let log = '';
 server.stdout.on('data', (d) => (log += d));
 server.stderr.on('data', (d) => (log += d));
 const stop = () => { try { process.kill(-server.pid, 'SIGTERM'); } catch { /* gone */ } };
+let browser; // closed in finally
 try {
   for (let i = 0; i < 60 && !log.includes('localhost'); i++) await new Promise((r) => setTimeout(r, 500));
   assert.ok(log.includes('localhost'), `preview did not start:\n${log}`);
@@ -66,18 +67,18 @@ try {
   assert.equal(address, `${base}/?model=WORKERD-DEMO`);
   await client.close();
 
-  const browser = await chromium.launch();
+  browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(address);
   await page.locator('.bar').waitFor({ timeout: 15000 });
-  assert.match(await page.locator('.bar').innerText(), /WORKERD-DEMO[\s\S]*5 modules/);
-  await page.getByRole('tab', { name: 'Wiring' }).click();
+  // the studio opens in Chinese by default
+  assert.match(await page.locator('.bar').innerText(), /WORKERD-DEMO[\s\S]*5 个模块/);
+  await page.locator('[role="tab"]', { hasText: '接线' }).click();
   await page.locator('.bus', { hasText: 'MainController.CAN_2' }).waitFor();
   await page.screenshot({ path: join(shots, 'workerd-remote-demo.png') });
   assert.deepEqual(errors, []);
-  await browser.close();
   step('model generated over remote MCP opens in the web UI served by the same Worker');
   const bad = log.split('\n').filter((l) => /EvalError|Code generation|Uncaught/i.test(l));
   assert.deepEqual(bad, []);
@@ -87,5 +88,7 @@ try {
   console.error('FAILED:', err.message, '\n--- worker log ---\n', log.split('\n').slice(-30).join('\n'));
   process.exitCode = 1;
 } finally {
+  // an open browser keeps the process alive after a failure
+  await browser?.close().catch(() => {});
   stop();
 }
