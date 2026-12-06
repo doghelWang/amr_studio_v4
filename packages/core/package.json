@@ -1,6 +1,6 @@
 {
   "name": "@amr/core",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",

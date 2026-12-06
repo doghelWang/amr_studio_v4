@@ -5,6 +5,7 @@
 import type { Project } from '../codec/cmodel';
 import { checkReference, instances } from '../functions/index';
 import { compatiblePorts } from '../model/edit';
+import { DataType } from '../proto/index';
 import {
   bindings, buses, get, getNum, ifaceValue, interfacesOf, links, mainTypeOf, modules, nameOf, portIndex, portLabel,
   poseOf, rows, subTypeOf, uuidOf, type ModuleRef, type Port,
@@ -99,6 +100,20 @@ export const RULES: Rule[] = [
       }
       return out;
     },
+  },
+  {
+    // The vendor client reads only a flat list of module groups (every vendor model is flat); nesting is expressed
+    // through struct/parentNodeUuid instead.
+    id: 'tree.flat', level: 'error', scope: 'topology', title: 'Module groups are not nested',
+    check: ({ p }) => p.comp.more_module_info.filter((g) => g.more_module_info.length > 0)
+      .map((g) => ({ module: g.module_group_name, message: `Module group "${g.module_group_name}" contains ${g.more_module_info.length} nested group(s); the vendor client expects a flat list` })),
+  },
+  {
+    // The parent reference is a COMBOX whose type_key holds the parent's UUID (as in every vendor model).
+    id: 'struct.parentType', level: 'error', scope: 'field', title: 'Parent reference is stored as a selection',
+    check: ({ mods }) => mods.flatMap((m) => (m.comp.struct_param?.extend_params ?? [])
+      .filter((e) => e.key === 'parentNodeUuid' && e.type !== DataType.COMBOX)
+      .map(() => ({ module: nameOf(m.comp), path: 'struct/parentNodeUuid', message: 'parentNodeUuid must be a COMBOX holding the parent UUID in type_key' }))),
   },
   {
     id: 'module.parent', level: 'error', scope: 'topology', title: 'Parent module exists',

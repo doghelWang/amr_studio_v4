@@ -10,6 +10,7 @@
   "scripts": {
     "gen": "node scripts/gen-schema.mjs && node scripts/gen-catalog.mjs",
     "test": "vitest run",
+    "lint": "vitest run tests/repo",
     "typecheck": "tsc -p packages/core && tsc -p packages/cli && tsc -p packages/mcp && tsc -p apps/worker && npm -w @amr/web run typecheck",
     "build": "npm run gen && npm -w @amr/web run build",
     "dev": "npm -w @amr/web run dev",

@@ -1,0 +1,125 @@
+/**
+ * Repository rules that used to be prose (v4 CLAUDE.md, AGENTS.md, CONSTRAINTS.md, ENGINEERING_CONSTRAINTS.md),
+ * now checked. Each test names the rule it replaces. Run: npm run lint (or npm test).
+ */
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { compileSpec, extractSpec, loadCatalog, mainTypeOf, modules, nameOf, openCmodel, subTypeOf, validate } from '../../packages/core/src/index';
+
+const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
+const tracked = (...globs: string[]) => execFileSync('git', ['ls-files', '--', ...globs], { encoding: 'utf8' }).split('\n').filter(Boolean);
+const FIXTURES = readdirSync('fixtures').filter((f) => f.endsWith('.cmodel'));
+const fixture = (f: string) => openCmodel(new Uint8Array(readFileSync(`fixtures/${f}`)), f);
+/** TypeScript sources we write (generated code excluded). */
+const SOURCES = tracked('packages/*/src/**', 'apps/*/src/**').filter((f) => /\.(ts|tsx|mjs)$/.test(f) && !f.includes('/generated/'));
+/** Code with comments removed, line numbers kept. */
+const code = (f: string) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+
+describe('PROTO_FIRST: the proto files are the only schema, and nobody edits them', () => {
+  it('proto/*.proto match the recorded hashes (a protocol change is a deliberate SHA256SUMS update)', () => {
+    const recorded = Object.fromEntries(readFileSync('proto/SHA256SUMS', 'utf8').trim().split('\n').map((l) => l.split(/\s+/).reverse()));
+    const files = readdirSync('proto').filter((f) => f.endsWith('.proto'));
+    expect(files.sort()).toEqual(Object.keys(recorded).sort());
+    for (const f of files) expect(sha(readFileSync(`proto/${f}`)), f).toBe(recorded[f]);
+  });
+
+  it('the generated codec was built from the current proto files (run `npm run gen` after a proto change)', () => {
+    const built = JSON.parse(readFileSync('packages/core/src/proto/generated/source.json', 'utf8')) as Record<string, string>;
+    for (const [f, h] of Object.entries(built)) expect(sha(readFileSync(`proto/${f}`)), f).toBe(h);
+  });
+
+  it('no second schema: .proto files exist only in proto/', () => {
+    expect(tracked('*.proto').filter((f) => !f.startsWith('proto/'))).toEqual([]);
+  });
+});
+
+describe('NO_HARDCODE: logic does not name particular modules or product sub-types', () => {
+  // Built from the data, so it grows with the fixtures and the catalog. Main types (battery, mainCPU, ...) are the
+  // protocol's fixed categories and may be named.
+  const mainTypes = new Set<string>();
+  const banned = new Set<string>();
+  for (const f of FIXTURES) for (const m of modules(fixture(f))) { mainTypes.add(mainTypeOf(m.comp)); banned.add(nameOf(m.comp)); banned.add(subTypeOf(m.comp)); }
+  for (const t of mainTypes) banned.delete(t);
+  banned.delete('');
+
+  it('no string literal in source code equals a module name or sub-type key (mark a deliberate one with `lint-allow: literal`)', () => {
+    const hits: string[] = [];
+    for (const f of SOURCES) code(f).split('\n').forEach((line, i) => {
+      if (/lint-allow: literal/.test(readFileSync(f, 'utf8').split('\n')[i])) return;
+      for (const m of line.matchAll(/(['"`])([^'"`\n]{2,60})\1/g)) if (banned.has(m[2])) hits.push(`${f}:${i + 1} "${m[2]}"`);
+    });
+    expect(hits).toEqual([]);
+  });
+
+  it('types are never inferred from module names (no substring tests on nameOf())', () => {
+    const hits: string[] = [];
+    const re = /nameOf\([^)]*\)\s*\.\s*(includes|startsWith|endsWith|match|search|toLowerCase|toUpperCase)\b|\.test\(\s*nameOf\(/;
+    for (const f of SOURCES) code(f).split('\n').forEach((line, i) => { if (re.test(line)) hits.push(`${f}:${i + 1}`); });
+    expect(hits).toEqual([]);
+  });
+});
+
+describe('Workers: no run-time code generation anywhere in our sources', () => {
+  it('no eval() or new Function()', () => {
+    const hits = SOURCES.filter((f) => /\beval\s*\(|new\s+Function\s*\(/.test(code(f)));
+    expect(hits).toEqual([]);
+  });
+});
+
+describe('vendor model invariants (every real model satisfies them; generated models must too)', () => {
+  it.each(FIXTURES)('%s: flat module tree and COMBOX parent references', (f) => {
+    const findings = validate(fixture(f)).findings.filter((x) => x.rule === 'tree.flat' || x.rule === 'struct.parentType');
+    expect(findings).toEqual([]);
+  });
+
+  it('the rules fire: a nested group and a STRING parent reference are errors', () => {
+    const p = fixture('mq-q3.cmodel');
+    const [a, b] = p.comp.more_module_info;
+    a.more_module_info.push(b);
+    p.comp.more_module_info.splice(1, 1);
+    const parent = modules(p).flatMap((m) => m.comp.struct_param?.extend_params ?? []).find((e) => e.key === 'parentNodeUuid')!;
+    parent.type = 1;
+    const rules = validate(p).findings.map((x) => x.rule);
+    expect(rules).toContain('tree.flat');
+    expect(rules).toContain('struct.parentType');
+  });
+
+  it('a model rebuilt from its spec keeps them', async () => {
+    const catalog = await loadCatalog();
+    for (const f of FIXTURES.filter((x) => !x.startsWith('default'))) {
+      const name = f.replace('.cmodel', '');
+      catalog.addReference(name, new Uint8Array(readFileSync(`fixtures/${f}`)));
+      const { spec } = extractSpec(fixture(f), catalog, { reference: name });
+      const built = compileSpec(spec, catalog, new Uint8Array(readFileSync(`fixtures/${f}`))).project;
+      expect(validate(built).findings.filter((x) => x.rule === 'tree.flat' || x.rule === 'struct.parentType'), f).toEqual([]);
+    }
+  });
+});
+
+describe('repository hygiene', () => {
+  const TEXT = tracked().filter((f) => /\.(md|ts|tsx|mjs|cjs|js|json|yaml|yml|proto|html|css|txt)$/.test(f) && !f.includes('/generated/'));
+
+  it('every text file is UTF-8 without a BOM', () => {
+    const bad = TEXT.filter((f) => {
+      const b = readFileSync(f);
+      if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return true;
+      try { new TextDecoder('utf-8', { fatal: true }).decode(b); return false; } catch { return true; }
+    });
+    expect(bad).toEqual([]);
+  });
+
+  it('docs and code do not contain personal home paths', () => {
+    const hits = TEXT.filter((f) => !f.startsWith('catalog/') && /\/(Users|home)\/[a-z][\w.-]*\//.test(readFileSync(f, 'utf8')));
+    expect(hits).toEqual([]);
+  });
+
+  it('every package, the MCP server and the Worker report the same version', () => {
+    const root = JSON.parse(readFileSync('package.json', 'utf8')).version;
+    const pkgs = tracked('packages/*/package.json', 'apps/*/package.json').map((f) => [f, JSON.parse(readFileSync(f, 'utf8')).version]);
+    for (const [f, v] of pkgs) expect(v, f).toBe(root);
+    expect(readFileSync('packages/mcp/src/server.ts', 'utf8')).toContain(`SERVER_VERSION = '${root}'`);
+    expect(readFileSync('apps/worker/src/api.ts', 'utf8')).toContain(`VERSION = '${root}'`);
+  });
+});
