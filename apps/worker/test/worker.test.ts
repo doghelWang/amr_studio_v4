@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { Env, KV } from '../src/api';
+import { VERSION, type Env, type KV } from '../src/api';
 import worker from '../src/worker';
 
 function memoryKv(): KV {
@@ -19,7 +19,7 @@ const cmodel = new Uint8Array(readFileSync('fixtures/mq-q3.cmodel'));
 describe('worker API', () => {
   it('reports its version', async () => {
     const r = await call(env(), 'GET', '/api/v1/system/version');
-    expect(await r.json()).toMatchObject({ version: '5.1.0' });
+    expect(await r.json()).toMatchObject({ version: VERSION });
   });
   it('stores, lists, returns and deletes a project', async () => {
     const e = env();

@@ -5,7 +5,7 @@
 import { touch, type Project } from '../codec/cmodel';
 import { CompType, DataType, type BaseElement, type Component, type FuncAttribute, type InterfaceGroup, type ModuleInfo } from '../proto/index';
 import {
-  bindings, findRow, interfacesOf, mainTypeOf, modules, nameOf, portIndex, uuidOf, valueField,
+  allRows, bindings, findRow, interfacesOf, mainTypeOf, modules, nameOf, portIndex, uuidOf, valueField,
   type Binding, type ModuleRef, type Scalar,
 } from './view';
 
@@ -107,7 +107,20 @@ export function assertNameFree(p: Project, name: string, except?: ModuleRef): vo
   if (modules(p).some((o) => o.comp !== except?.comp && nameOf(o.comp) === name.trim())) throw new EditError(`A module named "${name.trim()}" already exists`);
 }
 
-/** Rename a module and follow the rename in function bindings and the module's own group name. */
+/**
+ * Point DATA_FIXED_E component parameters (module references by name, e.g. a wheel's relateMotor) at new names.
+ * Every COMBOX option is rewritten, selected or not, so switching an option later cannot resurrect an old name.
+ */
+export function rewriteModuleRefs(mods: ModuleRef[], renamed: Map<string, string>): number {
+  let n = 0;
+  for (const m of mods) for (const r of allRows(m.comp)) {
+    const next = r.el.type === DataType.FIXED_E ? renamed.get(r.el.string_fix ?? '') : undefined;
+    if (next !== undefined && next !== r.el.string_fix) { r.el.string_fix = next; n++; }
+  }
+  return n;
+}
+
+/** Rename a module and follow the rename in module references, function bindings and the module's own group name. */
 export function renameModule(p: Project, m: ModuleRef, name: string): void {
   const next = name.trim();
   const old = nameOf(m.comp);
@@ -115,6 +128,7 @@ export function renameModule(p: Project, m: ModuleRef, name: string): void {
   assertNameFree(p, next, m);
   setElementValue(m.comp.general_attr!.module_name!, next);
   if (m.group.module_group_name === old && m.group.module_componets.length === 1) m.group.module_group_name = next;
+  rewriteModuleRefs(modules(p), new Map([[old, next]]));
   touch(p, 'comp');
   for (const b of bindings(p)) {
     if (b.module === old) {
@@ -198,10 +212,13 @@ export function addTemplate(p: Project, template: ModuleInfo, opts: AddOptions =
   };
   const moduleIds = new Map<string, string>();
   const ifaceIds = new Map<string, string>();
+  const renamed = new Map<string, string>();
   for (const { comp } of added) {
     const g = comp.general_attr;
     if (!g?.module_name) throw new EditError('A template module has no name');
-    setElementValue(g.module_name, unique(added.length === 1 && opts.name ? opts.name : nameOf(comp)));
+    const name = unique(added.length === 1 && opts.name ? opts.name : nameOf(comp));
+    renamed.set(nameOf(comp), name);
+    setElementValue(g.module_name, name);
     const fresh = newUuid();
     if (g.module_uuid) {
       if (uuidOf(comp)) moduleIds.set(uuidOf(comp), fresh);
@@ -213,6 +230,9 @@ export function addTemplate(p: Project, template: ModuleInfo, opts: AddOptions =
       iface.interface_uuid = id;
     }
   }
+  // references between the added modules follow their new names; references to modules outside the template stay as
+  // they are (module.reference reports them when they do not resolve)
+  if (added.length > 1) rewriteModuleRefs(added, renamed);
   const chassis = modules(p).find((m) => mainTypeOf(m.comp) === 'chassis');
   for (const { comp } of added) {
     for (const iface of interfacesOf(comp)) {

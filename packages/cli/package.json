@@ -1,1 +1,1 @@
-{ "name": "@amr/cli", "version": "5.1.0", "type": "module", "bin": { "amr": "src/main.ts" }, "dependencies": { "@amr/core": "*", "yaml": "^2.8.1" } }
+{ "name": "@amr/cli", "version": "5.2.0", "type": "module", "bin": { "amr": "src/main.ts" }, "dependencies": { "@amr/core": "*", "yaml": "^2.8.1" } }

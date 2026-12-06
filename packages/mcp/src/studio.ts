@@ -11,6 +11,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { modules, openCmodel } from '@amr/core';
 import type { Workspace } from './workspace.js';
+import { SERVER_VERSION } from './version.js';
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 
@@ -25,7 +26,7 @@ export async function startStudio(ws: Workspace, webDir: string, port = 4280): P
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = decodeURIComponent(url.pathname);
-    if (path === '/api/v1/system/version') return json(res, 200, { version: '5.1.0', runtime: 'local-studio', workspace: ws.root });
+    if (path === '/api/v1/system/version') return json(res, 200, { version: SERVER_VERSION, runtime: 'local-studio', workspace: ws.root });
     if (path === '/api/v1/projects' && req.method === 'GET') {
       void ws.list().then((l) => json(res, 200, { projects: l.map((m) => ({ name: m.name, modules: m.modules, savedAt: m.changed })) }));
       return;

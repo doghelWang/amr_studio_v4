@@ -131,7 +131,13 @@ describe('repository hygiene', () => {
     const root = JSON.parse(readFileSync('package.json', 'utf8')).version;
     const pkgs = tracked('packages/*/package.json', 'apps/*/package.json').map((f) => [f, JSON.parse(readFileSync(f, 'utf8')).version]);
     for (const [f, v] of pkgs) expect(v, f).toBe(root);
-    expect(readFileSync('packages/mcp/src/server.ts', 'utf8')).toContain(`SERVER_VERSION = '${root}'`);
+    expect(readFileSync('packages/mcp/src/version.ts', 'utf8')).toContain(`SERVER_VERSION = '${root}'`);
     expect(readFileSync('apps/worker/src/api.ts', 'utf8')).toContain(`VERSION = '${root}'`);
+    // and nothing else spells a version out: everything imports one of those two constants
+    const declared = new Set(['packages/mcp/src/version.ts', 'apps/worker/src/api.ts']);
+    const copies = tracked('packages/*/src/**', 'packages/*/test/**', 'apps/*/src/**', 'apps/*/test/**')
+      .filter((f) => /\.(ts|tsx|mjs|cjs)$/.test(f) && !declared.has(f) && !f.includes('/generated/'))
+      .filter((f) => /['"`]5\.\d+\.\d+['"`]/.test(code(f)));
+    expect(copies).toEqual([]);
   });
 });

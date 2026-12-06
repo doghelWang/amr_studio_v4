@@ -116,6 +116,25 @@ export const RULES: Rule[] = [
       .map(() => ({ module: nameOf(m.comp), path: 'struct/parentNodeUuid', message: 'parentNodeUuid must be a COMBOX holding the parent UUID in type_key' }))),
   },
   {
+    // DATA_FIXED_E component parameters name another module (a wheel's relateMotor, a steer wheel's relatedEncode).
+    // Only live parameters count; empty and FIXED_RELATED_NONE mean "not set".
+    id: 'module.reference', level: 'error', scope: 'topology', title: 'Module references resolve to a module of an accepted type',
+    check: ({ mods }) => {
+      const byName = new Map(mods.map((m) => [nameOf(m.comp), m]));
+      return mods.flatMap((m) => rows(m.comp).filter((r) => r.el.type === DataType.FIXED_E).flatMap((r) => {
+        const v = r.el.string_fix;
+        if (!v || v === 'FIXED_RELATED_NONE') return [];
+        const target = byName.get(v);
+        if (!target) return [{ module: nameOf(m.comp), path: r.path, message: `${r.key} refers to "${v}", which is not a module of this model` }];
+        const kind = `${mainTypeOf(target.comp)}/${subTypeOf(target.comp)}`;
+        if (r.el.fixed_source.length && !r.el.fixed_source.includes(kind)) {
+          return [{ module: nameOf(m.comp), path: r.path, message: `${r.key} refers to "${v}" (${kind}); it accepts ${r.el.fixed_source.join(', ')}` }];
+        }
+        return [];
+      }));
+    },
+  },
+  {
     id: 'module.parent', level: 'error', scope: 'topology', title: 'Parent module exists',
     check: ({ mods }) => {
       const ids = new Set(mods.map((m) => uuidOf(m.comp)));

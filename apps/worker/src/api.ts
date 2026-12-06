@@ -24,7 +24,7 @@ export interface Env {
 /** Called after a project is stored, so other parts of the Worker can follow (the MCP workspace). */
 export type OnSaved = (name: string, bytes: Uint8Array) => Promise<void>;
 
-export const VERSION = '5.1.0';
+export const VERSION = '5.2.0';
 const PREFIX = 'cmodel:';
 const MAX_BYTES = 20 * 1024 * 1024;
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._()\-]{0,79}$/u;

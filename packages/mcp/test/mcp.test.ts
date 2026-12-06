@@ -187,6 +187,16 @@ assumed: [laser-Front.pose.x]
     expect(v.filter((f: { level: string }) => f.level === 'error')).toEqual([]);
   });
 
+  it('edit_model copies a module and renames follow module references', async () => {
+    await call('open_model', { model: 'mq-q3', as: 'copy-and-rename' });
+    const [, c] = await call('edit_model', { ops: [{ op: 'copy', module: 'laser-Front', name: 'laser-Front2' }, { op: 'rename', module: 'motor_L', to: 'motor_left' }] });
+    expect(c.modules).toBe(32);
+    const [, wheel] = await call('get_module', { module: 'diffWheel_left', filter: 'relateMotor' });
+    expect(wheel[0].value).toBe('motor_left');
+    const [, findings] = await call('validate', { level: 'error' });
+    expect(findings.map((f: { rule: string }) => f.rule)).toEqual(['net.ip']); // the copied IP clash is reported, not changed
+  });
+
   it('extract_spec starts "like an existing vehicle"', async () => {
     const [, r] = await call('extract_spec', { model: 'mq-q3', reference: 'mq-q3' });
     const s = YAML.parse(r.spec);

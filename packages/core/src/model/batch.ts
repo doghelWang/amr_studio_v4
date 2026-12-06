@@ -5,14 +5,15 @@
 import { restore, snapshot, type Project } from '../codec/cmodel';
 import type { Catalog } from '../catalog/index';
 import { addFunction, removeFunction, setFunctionParam } from '../functions/index';
-import { addTemplate, EditError, link, removeModule, renameModule, setAttr, setDisabled, unlink } from './edit';
-import { findModule, interfacesOf, nameOf, uuidOf, type ModuleRef, type Scalar } from './view';
+import { addTemplate, assertNameFree, EditError, link, removeModule, renameModule, setAttr, setDisabled, unlink } from './edit';
+import { findModule, interfacesOf, nameOf, poseOf, uuidOf, type ModuleRef, type Scalar } from './view';
 
 export type Source = 'spec' | 'assumed' | 'derived' | 'template' | 'edit';
 
 export type Op =
   | { op: 'add'; template: string; name?: string; names?: Record<string, string>; group?: string; sys?: string }
   | { op: 'remove'; module: string }
+  | { op: 'copy'; module: string; name: string; pose?: Partial<Record<'x' | 'y' | 'z' | 'roll' | 'pitch' | 'yaw', number>> }
   | { op: 'rename'; module: string; to: string }
   | { op: 'enable'; module: string; enabled: boolean }
   | { op: 'set'; module: string; path: string; value: Scalar }
@@ -57,6 +58,25 @@ function applyOne(p: Project, op: Op, catalog: Catalog | undefined, r: BatchResu
         renameModule(p, m, to);
       }
       r.added.push(...added.map((a) => nameOf(a.comp)));
+      return;
+    }
+    case 'copy': {
+      // Every parameter value is copied unchanged (clashes such as a duplicated IP are left for validation to report).
+      const src = mod(p, op.module);
+      assertNameFree(p, op.name ?? '');
+      const parent = poseOf(src.comp).parentUuid;
+      // its own group; a composite group's module_sys (e.g. a wheel set) does not carry over to a single module
+      const single = src.group.module_componets.length === 1 && src.group.more_module_info.length === 0;
+      const [copy] = addTemplate(p, { ...src.group, module_sys: single ? src.group.module_sys : '', module_componets: [src.comp], more_module_info: [] }, { name: op.name.trim() });
+      for (const iface of interfacesOf(copy.comp)) iface.linked_interface_uuid = [];
+      if (parent) setAttr(p, copy, 'struct/parentNodeUuid', parent);
+      for (const [k, field] of Object.entries(POSE)) {
+        const v = op.pose?.[k as keyof typeof op.pose];
+        if (v === undefined) continue;
+        setAttr(p, copy, `struct/${field}`, v);
+        r.written.push({ module: op.name.trim(), path: `struct/${field}`, value: v });
+      }
+      r.added.push(op.name.trim());
       return;
     }
     case 'remove':
