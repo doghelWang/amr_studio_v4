@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { unzipSync } from 'fflate';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  addTemplate, bindings, buses, commit, decode, diffProjects, encode, findModule, findRow, get, interfacesOf, link, links,
+  addTemplate, allRows, bindings, buses, commit, decode, diffProjects, encode, findModule, findRow, get, interfacesOf, link, links,
   loadCatalog, md5Hex, modules, nameOf, openCmodel, poseOf, portIndex, removeModule, renameModule, restore, rows, saveCmodel,
   setAttr, setBinding, setDisabled, snapshot, subTypeOf, unlink, uuidOf, validate, EditError, CmodelError,
   type Catalog, type FileKind, type Project,
@@ -110,6 +110,16 @@ describe('view', () => {
     expect(l).toContain('MainController.ETH_2 ↔ laser-Back.ETH_1');
     const can2 = buses(p).find((b) => b.ports.some((x) => nameOf(x.module.comp) === 'servo_driver_L' && x.iface.type === 'CAN'))!;
     expect(can2.ports.map((x) => nameOf(x.module.comp)).sort()).toEqual(['MainController', 'servo_driver_L', 'servo_driver_R']);
+  });
+
+  it('allRows also visits COMBOX options that are not selected; rows only the selected one', () => {
+    const m = findModule(open('mq-q3'), 'motor_L')!;
+    const combo = rows(m.comp).find((r) => (r.el.combo_type?.type_groups.length ?? 0) > 1)!;
+    const live = rows(m.comp).filter((r) => r.path.startsWith(`${combo.path}=`));
+    const every = allRows(m.comp).filter((r) => r.path.startsWith(`${combo.path}=`));
+    expect(new Set(live.map((r) => r.path.split('=')[1].split('/')[0]))).toEqual(new Set([String(combo.value)]));
+    expect(every.length).toBeGreaterThan(live.length);
+    expect(allRows(m.comp).filter((r) => !r.path.includes('=')).length).toBe(rows(m.comp).filter((r) => !r.path.includes('=')).length);
   });
 
   it('lists function bindings', () => {

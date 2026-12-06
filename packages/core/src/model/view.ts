@@ -69,7 +69,7 @@ export interface AttrRow {
 
 function pushRows(
   out: AttrRow[], els: BaseElement[] | undefined, prefix: string, section: AttrRow['section'], group: string, depth: number,
-  keyOf: (el: BaseElement, i: number) => string = (el) => el.key,
+  keyOf: (el: BaseElement, i: number) => string = (el) => el.key, all = false,
 ): void {
   (els ?? []).forEach((el, i) => {
     const key = keyOf(el, i);
@@ -83,10 +83,11 @@ function pushRows(
       value: valueOf(el), unit: el.unit, ...rangeOf(el), options,
       hidden: el.bool_hide, required: el.bool_mustfill, readonly: el.bool_noeditable, basic: el.bool_basic, depth, el,
     });
-    // COMBOX rule: only the selected option's sub-parameters are live.
+    // COMBOX rule: only the selected option's sub-parameters are live (allRows also visits the others).
     if (combo) {
-      const sel = combo.type_groups.find((g) => g.key === combo.type_key);
-      if (sel) pushRows(out, sel.array_cmob_ele, `${path}=${sel.key}`, section, group, depth + 1);
+      for (const g of combo.type_groups) {
+        if (all || g.key === combo.type_key) pushRows(out, g.array_cmob_ele, `${path}=${g.key}`, section, group, depth + 1, undefined, all);
+      }
     }
   });
 }
@@ -98,21 +99,30 @@ const GENERAL_FIELDS = [
 
 /** Every live parameter of a module as flat rows. */
 export function rows(c: Component): AttrRow[] {
+  return collectRows(c, false);
+}
+
+/** Every parameter, including those under COMBOX options that are not selected (for rewriting references, not for values). */
+export function allRows(c: Component): AttrRow[] {
+  return collectRows(c, true);
+}
+
+function collectRows(c: Component, all: boolean): AttrRow[] {
   const out: AttrRow[] = [];
   const g = c.general_attr;
   if (g) {
     // General fields are addressed by their proto field name (their own `key` is not always filled in).
     const present = GENERAL_FIELDS.filter((f) => g[f]);
-    pushRows(out, present.map((f) => g[f]!), 'general', 'general', 'general', 0, (_el, i) => present[i]);
-    pushRows(out, g.extend_params, 'general', 'general', 'general', 0);
+    pushRows(out, present.map((f) => g[f]!), 'general', 'general', 'general', 0, (_el, i) => present[i], all);
+    pushRows(out, g.extend_params, 'general', 'general', 'general', 0, undefined, all);
   }
-  for (const grp of c.private_attr?.private_attrs ?? []) pushRows(out, grp.array_base_ele, `private/${grp.key}`, 'private', grp.desc || grp.key, 0);
+  for (const grp of c.private_attr?.private_attrs ?? []) pushRows(out, grp.array_base_ele, `private/${grp.key}`, 'private', grp.desc || grp.key, 0, undefined, all);
   for (const ig of c.interface_params?.interface_Group ?? []) {
-    pushRows(out, ig.interface_attrs?.interface_params_array, `if/${ig.key}/attr`, 'interface', ig.key, 0);
-    pushRows(out, ig.interface_params?.interface_params_array, `if/${ig.key}/param`, 'interface', ig.key, 0);
+    pushRows(out, ig.interface_attrs?.interface_params_array, `if/${ig.key}/attr`, 'interface', ig.key, 0, undefined, all);
+    pushRows(out, ig.interface_params?.interface_params_array, `if/${ig.key}/param`, 'interface', ig.key, 0, undefined, all);
   }
-  pushRows(out, c.struct_param?.extend_params, 'struct', 'struct', 'mounting', 0);
-  for (const seg of c.struct_param?.segmented_limits_params ?? []) pushRows(out, seg.array_base_ele, `struct/${seg.key}`, 'struct', seg.desc || seg.key, 0);
+  pushRows(out, c.struct_param?.extend_params, 'struct', 'struct', 'mounting', 0, undefined, all);
+  for (const seg of c.struct_param?.segmented_limits_params ?? []) pushRows(out, seg.array_base_ele, `struct/${seg.key}`, 'struct', seg.desc || seg.key, 0, undefined, all);
   return out;
 }
 

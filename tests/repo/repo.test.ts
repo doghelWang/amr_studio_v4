@@ -61,6 +61,18 @@ describe('NO_HARDCODE: logic does not name particular modules or product sub-typ
   });
 });
 
+describe('one walker: the parameter tree is traversed only in model/view.ts (and written in model/edit.ts)', () => {
+  // Recurring failure in the ablation runs: new code re-implemented the walk over private/interface/struct
+  // parameters and COMBOX groups instead of using rows() (live parameters) or allRows() (every option).
+  it('no other source touches the raw parameter containers', () => {
+    const RAW = /\b(array_cmob_ele|type_groups|private_attrs|array_base_ele|interface_params_array|segmented_limits_params)\b/;
+    const allowed = new Set(['packages/core/src/model/view.ts', 'packages/core/src/model/edit.ts', 'packages/core/src/proto/types.ts', 'packages/core/src/proto/index.ts']);
+    const hits: string[] = [];
+    for (const f of SOURCES.filter((x) => !allowed.has(x))) code(f).split('\n').forEach((line, i) => { if (RAW.test(line)) hits.push(`${f}:${i + 1} (use rows()/allRows() from model/view.ts)`); });
+    expect(hits).toEqual([]);
+  });
+});
+
 describe('Workers: no run-time code generation anywhere in our sources', () => {
   it('no eval() or new Function()', () => {
     const hits = SOURCES.filter((f) => /\beval\s*\(|new\s+Function\s*\(/.test(code(f)));

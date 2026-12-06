@@ -101,13 +101,18 @@ export function setDisabled(p: Project, m: ModuleRef, disabled: boolean): void {
   touch(p, 'comp');
 }
 
+/** Throws unless `name` is a valid module name that no other module (other than `except`) uses. */
+export function assertNameFree(p: Project, name: string, except?: ModuleRef): void {
+  if (!name.trim()) throw new EditError('A module name cannot be empty');
+  if (modules(p).some((o) => o.comp !== except?.comp && nameOf(o.comp) === name.trim())) throw new EditError(`A module named "${name.trim()}" already exists`);
+}
+
 /** Rename a module and follow the rename in function bindings and the module's own group name. */
 export function renameModule(p: Project, m: ModuleRef, name: string): void {
   const next = name.trim();
   const old = nameOf(m.comp);
-  if (!next) throw new EditError('A module name cannot be empty');
   if (next === old) return;
-  if (modules(p).some((o) => o.comp !== m.comp && nameOf(o.comp) === next)) throw new EditError(`A module named "${next}" already exists`);
+  assertNameFree(p, next, m);
   setElementValue(m.comp.general_attr!.module_name!, next);
   if (m.group.module_group_name === old && m.group.module_componets.length === 1) m.group.module_group_name = next;
   touch(p, 'comp');
