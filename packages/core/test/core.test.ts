@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { unzipSync } from 'fflate';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   addTemplate, allRows, bindings, buses, commit, decode, diffProjects, encode, findModule, findRow, get, interfacesOf, link, links,
   loadCatalog, md5Hex, modules, nameOf, openCmodel, poseOf, portIndex, removeModule, renameModule, restore, rows, saveCmodel,
@@ -358,5 +358,20 @@ describe('diff', () => {
     const d = diffProjects(a, b);
     expect(d.total).toBe(1);
     expect(d.modules[0]).toMatchObject({ module: 'laser-Front', changes: [{ path: 'struct/locCoordX', a: 405, b: 400 }] });
+  });
+});
+
+describe('byte-stable saves', () => {
+  it('the same model saves to the same bytes, whenever it is saved', () => {
+    vi.useFakeTimers();
+    try {
+      const p = open('mq-q3');
+      vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+      const a = saveCmodel(p);
+      vi.setSystemTime(new Date('2026-06-30T23:59:59Z'));
+      expect(Buffer.from(saveCmodel(p)).equals(Buffer.from(a))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

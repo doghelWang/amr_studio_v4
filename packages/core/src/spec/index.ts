@@ -245,7 +245,7 @@ export function compileSpec(input: AmrSpec, catalog: Catalog, base?: Uint8Array)
     for (const d of derived) provenance[`${d.module}|${d.path}`] = { source: 'derived', value: d.value };
     project.name = spec.amr;
     // a fixed archive timestamp: the same spec gives the same bytes
-    const bytes = saveCmodel(project, { mtime: new Date('2020-01-01T00:00:00Z') });
+    const bytes = saveCmodel(project);
     return { project, bytes, provenance, added, functions, derived };
   });
 }

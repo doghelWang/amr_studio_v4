@@ -71,15 +71,18 @@ export function commit(p: Project): void {
   p.dirty.clear();
 }
 
+/** Timestamp written into every archive entry unless a caller asks otherwise: the same model always saves to the same bytes. */
+export const ZIP_TIME = new Date('2020-01-01T00:00:00Z');
+
 export interface SaveOptions {
-  /** Timestamp written into the archive (default: now). A fixed one makes the output byte-stable. */
+  /** Timestamp written into the archive entries (default ZIP_TIME, so output is byte-stable). */
   mtime?: Date;
 }
 export function saveCmodel(p: Project, opts: SaveOptions = {}): Uint8Array {
   commit(p);
   const out: Record<string, Uint8Array> = {};
   for (const [k, v] of p.entries) out[k] = v;
-  return zipSync(out, { level: 6, ...(opts.mtime ? { mtime: opts.mtime } : {}) });
+  return zipSync(out, { level: 6, mtime: opts.mtime ?? ZIP_TIME });
 }
 
 /** Mark a decoded file as edited. Every edit operation calls this. */
