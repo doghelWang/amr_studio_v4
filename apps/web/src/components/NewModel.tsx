@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { compileSpec, modules, newModelSpec, openCmodel, slots, type Catalog, type CatalogEntry } from '@amr/core';
-import { useT } from '../i18n';
+import { useErrorText, useT } from '../i18n';
 import { useStore } from '../store';
+import { Prefs } from './Prefs';
 
 const label = (e: CatalogEntry) => `${e.id}${e.vendor || e.product ? ` · ${[e.vendor, e.product].filter(Boolean).join(' ')}` : ''}${e.components > 1 ? ` (${e.components})` : ''}`;
 
 /** New model from scratch: identity + chassis, wheel set, controller and navigation, all chosen from the library. */
 export function NewModel() {
   const t = useT();
+  const errText = useErrorText();
   const { ensureCatalog, setCreating, openProject, notify } = useStore();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [f, setF] = useState({ name: '', vendor: '', material: '', version: 'V1.0', chassis: '', wheels: '', controller: '', navigation: '' });
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { ensureCatalog().then(setCatalog).catch((e: Error) => setFailed(e.message)); }, [ensureCatalog]);
+  useEffect(() => { ensureCatalog().then(setCatalog).catch((e: unknown) => setFailed(errText(e))); }, [ensureCatalog]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lists = useMemo(() => {
     if (!catalog) return null;
@@ -39,7 +41,7 @@ export function NewModel() {
       openProject(project);
       notify('ok', t('wizard.created', { name: project.name, n: modules(project).length }));
     } catch (err) {
-      setError((err as Error).message);
+      setError(errText(err));
     }
   };
   const pick = (k: 'chassis' | 'wheels' | 'controller', list: CatalogEntry[], optional: boolean) => (
@@ -51,7 +53,7 @@ export function NewModel() {
 
   return (
     <main className="welcome wizard">
-      <h1>{t('wizard.title')}</h1>
+      <div className="welcome-top"><h1>{t('wizard.title')}</h1><span className="grow" /><Prefs /></div>
       <section className="section form">
         <h3>{t('wizard.identity')}</h3>
         <label>{t('wizard.name')}<input value={f.name} onChange={set('name')} autoFocus aria-label={t('wizard.name')} /></label>

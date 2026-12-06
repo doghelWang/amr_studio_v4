@@ -2,7 +2,7 @@
 //   node scripts/build-mcpb.mjs [--no-references]
 import { build } from 'esbuild';
 import { execSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.cwd();
@@ -24,8 +24,10 @@ await build({
   legalComments: 'none', logLevel: 'warning',
 });
 
-const web = 'apps/web/.cloudflare/output/v0/workers/default/assets';
-if (!existsSync(join(web, 'index.html'))) throw new Error('web build missing');
+// the Cloudflare plugin's output folder is versioned (v0, v1, …): take whichever this build wrote
+const outputs = join(root, 'apps/web/.cloudflare/output');
+const web = existsSync(outputs) ? readdirSync(outputs).map((v) => join(outputs, v, 'workers/default/assets')).filter((d) => existsSync(join(d, 'index.html'))).sort((a, b) => statSync(join(b, 'index.html')).mtimeMs - statSync(join(a, 'index.html')).mtimeMs)[0] : undefined;
+if (!web) throw new Error('web build missing: no apps/web/.cloudflare/output/*/workers/default/assets');
 cpSync(web, join(out, 'server/web'), { recursive: true });
 
 const refs = withRefs ? readdirSync('fixtures').filter((f) => f.endsWith('.cmodel') && f !== 'default-template.cmodel') : [];

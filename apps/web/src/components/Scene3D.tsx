@@ -26,7 +26,7 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch (err) {
-      setFailed((err as Error).message);
+      setFailed((err as Error).message); // lint-allow: message (the browser's own WebGL error, shown inside a translated sentence)
       return;
     }
     renderer.setPixelRatio(window.devicePixelRatio);

@@ -9,3 +9,4 @@ export * from './diff/index';
 export * from './functions/index';
 export * from './model/batch';
 export * from './spec/index';
+export * from './messages';

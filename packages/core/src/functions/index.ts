@@ -11,6 +11,7 @@ import { FuncCommonAttrType, FuncFunctionType, FuncChildType, toPlain } from '..
 import type { ChildFunction, FuncAttribute, FuncComboAttr, RobotFunction } from '../proto/types';
 import { mainTypeOf, modules, nameOf, subTypeOf, valueField, valueOf, type Scalar } from '../model/view';
 import { EditError, setElementValue } from '../model/edit';
+import type { Message } from '../messages';
 
 /* ───────── AbiSet (plain form) ───────── */
 
@@ -201,7 +202,7 @@ function toFuncCombo(comb: string, el: AbiElement, choose: (combo: AbiCombo) => 
     array_attr: (el.array_attr ?? []).map(toFuncArray),
     combox_attr: (el.combox_attr ?? []).map((c) => {
       const chosen = choose(c);
-      if (!chosen) throw new EditError(`No option available for "${c.key}"`);
+      if (!chosen) throw new EditError('fn.noOption', { key: c.key });
       return toFuncCombo(c.key, chosen, choose);
     }),
   };
@@ -211,12 +212,12 @@ function findSlot(p: Project, slot: string, variant?: string): { fn: AbiFunction
   const [func, child, attrKey] = slot.split('/');
   const fn = abiFunctions(p).find((f) => f.type === func);
   const ch = fn?.child_function?.find((c) => c.type === child);
-  if (!fn || !ch) throw new EditError(`Unknown function slot "${slot}". See list_function_slots.`);
+  if (!fn || !ch) throw new EditError('fn.unknownSlot', { slot });
   const defs = ch.attr ?? [];
   const def = attrKey ? defs.find((d) => d.key === attrKey)
     : defs.length === 1 ? defs[0]
       : defs.find((d) => d.combox_param?.custom_combox?.element?.some((e) => e.key === variant));
-  if (!def) throw new EditError(`"${slot}" has several definitions (${defs.map((d) => `${slot}/${d.key}`).join(', ')}); name one`);
+  if (!def) throw new EditError('fn.ambiguous', { slot, defs: defs.map((d) => `${slot}/${d.key}`).join(', ') });
   return { fn, ch, def };
 }
 
@@ -276,20 +277,20 @@ export function addFunction(p: Project, slot: string, variant: string, params: R
   if (proto.combox_param) {
     const els = proto.combox_param.custom_combox?.element ?? [];
     const el = els.find((e) => e.key === variant);
-    if (!el) throw new EditError(`"${variant}" is not a variant of ${slot}. Variants: ${els.map((e) => e.key).join(', ')}`);
+    if (!el) throw new EditError('fn.notVariant', { variant, slot, variants: els.map((e) => e.key).join(', ') });
     const choose = (c: AbiCombo) => {
       const options = c.custom_combox?.element ?? [];
       const want = params[c.key];
       if (want !== undefined) {
         const hit = options.find((o) => o.key === String(want));
-        if (!hit) throw new EditError(`"${want}" is not an option of "${c.key}" (${options.map((o) => o.key).join(', ')})`);
+        if (!hit) throw new EditError('edit.notOption', { value: String(want), key: c.key, options: options.map((o) => o.key).join(', ') });
         return hit;
       }
       return options.find((o) => o.key === c.custom_combox?.default_select) ?? options[0];
     };
     common = { key: '', combox_param: toFuncCombo(proto.combox_param.key, el, choose), clone_enable: !!proto.clone_enable };
   } else {
-    if (variant) throw new EditError(`${slot} has no variants; leave variant empty`);
+    if (variant) throw new EditError('fn.noVariants', { slot });
     common = { key: '', type: 'ARRAY_E', array_param: toFuncArray(proto.array_param ?? {}), clone_enable: !!proto.clone_enable };
   }
   const mine = target.attr.filter((a) => defOf(ch, a.key, a.combox_param?.comb_name) === proto);
@@ -298,7 +299,7 @@ export function addFunction(p: Project, slot: string, variant: string, params: R
     flatParams(a.combox_param, flat);
     return a.combox_param && Object.keys(flat).length === 0;
   });
-  if (!proto.clone_enable && mine.length - placeholders.length > 0) throw new EditError(`${slot} allows only one instance`);
+  if (!proto.clone_enable && mine.length - placeholders.length > 0) throw new EditError('fn.single', { slot });
   // replace placeholders when a real variant is added
   const isEmpty = !(common.combox_param as { array_attr: { attr_params: unknown[] }[]; combox_attr: unknown[] } | undefined) ||
     ((common.combox_param as { array_attr: { attr_params: unknown[] }[] }).array_attr.every((a) => a.attr_params.length === 0) && (common.combox_param as { combox_attr: unknown[] }).combox_attr.length === 0);
@@ -314,7 +315,7 @@ export function addFunction(p: Project, slot: string, variant: string, params: R
     const ph = placeholders.find((a) => a.key === common.key && !opts.keep?.has(a.key));
     if (ph) target.attr.splice(target.attr.indexOf(ph), 1);
     // vendor models repeat keys (three navigation instances all "naviUniqueKey"); allowed only when asked for explicitly
-    else if (!opts.key) throw new EditError(`An instance "${common.key}" already exists`);
+    else if (!opts.key) throw new EditError('fn.keyTaken', { key: String(common.key) });
   }
   // proto3 writes an explicitly set false; the vendor tool leaves it out, so do the same
   if (!common.clone_enable) delete common.clone_enable;
@@ -353,17 +354,17 @@ function locate(p: Project, id: string): { fn: RobotFunction; ch: ChildFunction;
   for (const fn of p.func.function ?? []) for (const ch of fn.child_function ?? []) for (const attr of ch.attr ?? []) {
     if (attr.key === key && ++n === nth) return { fn, ch, attr };
   }
-  throw new EditError(`No function instance "${id}"`);
+  throw new EditError('fn.noInstance', { id });
 }
 
 /** Accepted module types of a module-reference parameter, checked against the model. */
-export function checkReference(p: Project, accepts: string[] | undefined, moduleName: string): string | null {
+export function checkReference(p: Project, accepts: string[] | undefined, moduleName: string): Message | null {
   if (!moduleName || moduleName === 'NONE') return null;
   const m = modules(p).find((x) => nameOf(x.comp) === moduleName);
-  if (!m) return `"${moduleName}" is not a module of this model`;
+  if (!m) return { code: 'fn.refMissing', vars: { name: moduleName } };
   if (!accepts?.length) return null;
   const t = `${mainTypeOf(m.comp)}/${subTypeOf(m.comp)}`;
-  return accepts.includes(t) ? null : `"${moduleName}" is ${t}; this parameter accepts ${accepts.join(' or ')}`;
+  return accepts.includes(t) ? null : { code: 'fn.refType', vars: { name: moduleName, kind: t, accepts: accepts.join(', ') } };
 }
 
 /** Set one parameter (or nested choice) of an instance. Changing a nested choice rebuilds that branch from the library. */
@@ -379,20 +380,20 @@ function setParamOn(p: Project, fn: RobotFunction, ch: ChildFunction, attr: Chil
   if (el) {
     if (valueField(el) === 'string_fix' || el.fixedSource?.length) {
       const err = checkReference(p, el.fixedSource, String(value));
-      if (err) throw new EditError(err);
+      if (err) throw new EditError(err.code, err.vars);
     }
     setElementValue(el, value);
     touch(p, 'func');
     return;
   }
   const combo = collectCombos(attr.combox_param).find((c) => c.comb_name === param);
-  if (!combo) throw new EditError(`Instance "${key}" has no parameter "${param}"`);
+  if (!combo) throw new EditError('fn.noParam', { key, param });
   if (combo.key === String(value)) return;
   // rebuild this branch from the library definition
   const abiCh = abiFunctions(p).find((f) => f.type === fn.type)?.child_function?.find((c) => c.type === ch.type);
   const def = findComboDef(defOf(abiCh, attr.key, attr.combox_param?.comb_name)?.combox_param?.custom_combox?.element ?? [], param);
   const option = def?.custom_combox?.element?.find((e) => e.key === String(value));
-  if (!def || !option) throw new EditError(`"${value}" is not an option of "${param}"`);
+  if (!def || !option) throw new EditError('edit.notOption', { value: String(value), key: param, options: (def?.custom_combox?.element ?? []).map((e) => e.key).join(', ') });
   const rebuilt = FuncCommonAttrType.fromObject({ key: 'x', combox_param: toFuncCombo(param, option, (c) => c.custom_combox?.element?.find((e) => e.key === c.custom_combox?.default_select) ?? c.custom_combox?.element?.[0]) }) as unknown as { combox_param: FuncComboAttr };
   Object.assign(combo, rebuilt.combox_param);
   touch(p, 'func');
@@ -426,7 +427,7 @@ export function rebuildPlain(p: Project, inst: Instance): Record<string, unknown
   const { def: proto } = findSlot(p, inst.slot, inst.variant);
   if (proto.combox_param) {
     const el = proto.combox_param.custom_combox!.element!.find((e) => e.key === inst.variant);
-    if (!el) throw new EditError(`variant ${inst.variant} not in library`);
+    if (!el) throw new EditError('fn.notLibrary', { variant: inst.variant });
     const choose = (c: AbiCombo) => c.custom_combox?.element?.find((o) => o.key === inst.params[c.key]) ?? c.custom_combox?.element?.[0];
     const combo = toFuncCombo(proto.combox_param.key, el, choose);
     if (inst.label) combo.key = inst.label;

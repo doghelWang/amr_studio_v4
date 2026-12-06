@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { findModule, instances, links, modules, type Level } from '@amr/core';
-import { useRuleTitle, useT } from '../i18n';
+import { useMessage, useRuleTitle, useT } from '../i18n';
 import { download, idOf, useStore } from '../store';
 
 /** v4's 审计导出: the summary, every finding (jump to the module), and export. */
 export function CheckTab() {
   const t = useT();
   const rule = useRuleTitle();
+  const msg = useMessage();
   const { project, rev, report, select, exportBytes, markSaved } = useStore();
   const [levels, setLevels] = useState<Record<Level, boolean>>({ error: true, warning: true, info: false });
   const counts = useMemo(() => (project ? {
@@ -48,7 +49,7 @@ export function CheckTab() {
           return (
             <li key={i} className={f.level}>
               <b>{t(`chk.level.${f.level}`)}</b>
-              <span className="msg"><span className="rtitle">{rule(f.rule)}</span> {f.message}</span>
+              <span className="msg"><span className="rtitle">{rule(f.rule)}</span> {msg(f)}</span>
               <span className="where">
                 {m ? <button className="link" onClick={() => select(idOf(m), 'properties')}>{f.module}</button> : f.module}
                 {f.path && <code>{f.path}</code>}

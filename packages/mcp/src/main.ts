@@ -4,7 +4,7 @@
  *   amr-mcp [--workspace <dir>]        (or AMR_WORKSPACE; default ~/AMRStudio)
  * Bundled builds also load the reference models and web UI shipped next to the bundle.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -22,7 +22,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const shipped = join(here, 'references');
 const references = existsSync(shipped) ? readdirSync(shipped).filter((f) => f.endsWith('.cmodel')).map((f) => join(shipped, f)) : [];
 // bundled: web UI next to the bundle; from source: the repo's build output
-const webDir = [join(here, 'web'), join(here, '../../../apps/web/.cloudflare/output/v0/workers/default/assets')].find((d) => existsSync(join(d, 'index.html')));
+// bundled next to the server, or (development) the web build, whose output folder is versioned (v0, v1, …)
+const devOutputs = join(here, '../../../apps/web/.cloudflare/output');
+const newest = (dirs: string[]) => dirs.filter((d) => existsSync(join(d, 'index.html'))).sort((a, b) => statSync(join(b, 'index.html')).mtimeMs - statSync(join(a, 'index.html')).mtimeMs);
+const webDir = [join(here, 'web'), ...newest(existsSync(devOutputs) ? readdirSync(devOutputs).map((v) => join(devOutputs, v, 'workers/default/assets')) : [])].find((d) => existsSync(join(d, 'index.html')));
 
 const ws = new Workspace(new FsStore(defaultRoot(arg('--workspace'))), nodeHost(references));
 await ws.init();

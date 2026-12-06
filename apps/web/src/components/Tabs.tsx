@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addTemplate, diffProjects, openCmodel, type CatalogEntry, type Change, type Project } from '@amr/core';
-import { typeLabel, useT } from '../i18n';
+import { typeLabel, useErrorText, useT } from '../i18n';
 import { idOf, useStore } from '../store';
 
 /* ───────── Compare ───────── */
@@ -22,6 +22,7 @@ function Changes({ list }: { list: Change[] }) {
 
 export function CompareTab() {
   const t = useT();
+  const errText = useErrorText();
   const { project, rev, compare, setCompare, notify } = useStore();
   const input = useRef<HTMLInputElement>(null);
   const diff = useMemo(() => (project && compare ? diffProjects(project, compare) : null), [project, compare, rev]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -30,7 +31,7 @@ export function CompareTab() {
     try {
       setCompare(openCmodel(new Uint8Array(await file.arrayBuffer()), file.name));
     } catch (err) {
-      notify('error', `${file.name}: ${(err as Error).message}`);
+      notify('error', `${file.name}: ${errText(err)}`);
     }
   };
   return (
@@ -71,11 +72,12 @@ export function CompareTab() {
 
 export function CatalogTab() {
   const t = useT();
+  const errText = useErrorText();
   const { project, catalog, ensureCatalog, edit, select, notify } = useStore();
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [failed, setFailed] = useState<string | null>(null);
-  useEffect(() => { ensureCatalog().catch((e: Error) => setFailed(e.message)); }, [ensureCatalog]);
+  useEffect(() => { ensureCatalog().catch((e: unknown) => setFailed(errText(e))); }, [ensureCatalog]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = useMemo(() => (catalog ? catalog.search(q) : []), [catalog, q]);
   const types = useMemo(() => [...new Set((catalog?.entries ?? []).map((e) => e.mainType || 'other'))].sort((a, b) => typeLabel(t, a).localeCompare(typeLabel(t, b))), [catalog, t]);
   const groups = useMemo(() => {

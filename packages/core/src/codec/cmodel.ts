@@ -2,6 +2,7 @@ import { zipSync } from 'fflate';
 import { CmodelError, DESC_FILE, md5Hex, readContainer, type FileDescEntry } from './container';
 export { CmodelError, DESC_FILE, md5Hex, readContainer, type Container, type FileDescEntry } from './container';
 import { decode, encode, type FileKind, type ModuleInfo, type RobotDescription } from '../proto/index';
+import { english, messageOf, type Message } from '../messages';
 
 const KIND_OF: Record<string, FileKind> = { MODEL_COMP: 'comp', MODEL_FUNC: 'func', CAPABILITY: 'abi' };
 const DEFAULT_FILE: Record<FileKind, string> = { comp: 'CompDesc.model', func: 'FuncDesc.model', abi: 'AbiSet.model' };
@@ -18,12 +19,14 @@ export interface Project {
   abi: Record<string, unknown>;
   /** Kinds whose decoded message was edited since load / last commit. */
   dirty: Set<FileKind>;
-  /** Problems found while opening (MD5 mismatch, missing file). */
+  /** Problems found while opening (MD5 mismatch, missing file), in English and as messages. */
   loadIssues: string[];
+  loadMessages: Message[];
 }
 
 export function openCmodel(bytes: Uint8Array, name = 'model'): Project {
-  const { zip, desc, issues: loadIssues } = readContainer(bytes);
+  const { zip, desc, issues: loadMessages } = readContainer(bytes);
+  const loadIssues = loadMessages.map(english);
   const entries = new Map(Object.entries(zip));
   const files: Project['files'] = {};
   for (const e of desc) {
@@ -36,7 +39,7 @@ export function openCmodel(bytes: Uint8Array, name = 'model'): Project {
     try {
       return decode(k, data);
     } catch (err) {
-      throw new CmodelError(`${file} could not be decoded: ${(err as Error).message}`);
+      throw new CmodelError('file.decode', { file: String(file), detail: messageOf(err) });
     }
   };
   return {
@@ -49,6 +52,7 @@ export function openCmodel(bytes: Uint8Array, name = 'model'): Project {
     abi: load('abi') as Record<string, unknown>,
     dirty: new Set(),
     loadIssues,
+    loadMessages,
   };
 }
 

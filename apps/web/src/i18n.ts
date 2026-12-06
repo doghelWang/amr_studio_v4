@@ -3,7 +3,9 @@
  * show text only through t() (tests/repo checks that no literal text sits in the JSX).
  * Model data (module names, parameter descriptions from the vendor files) is shown as it is, never translated.
  */
-import { RULES } from '@amr/core';
+import { CodedError, messageOf, RULES, type Message } from '@amr/core';
+import { ApiError } from './api';
+import { localize } from './messages-zh';
 import { useStore } from './store';
 
 const en = {
@@ -124,6 +126,7 @@ const en = {
   'lay.range90': 'at 90 % reflectivity',
   'lay.range10': 'at 10 % reflectivity',
   'lay.noRange': 'distance not stated',
+  'lay.centred': 'Each outline is drawn centred on its module\'s mounting position (the model stores one point per module and does not say which part of the module it marks).',
   'lay.noRangeHint': 'dashed edge: the model states no distance',
   'lay.unplaced': 'Not placed (no pose): {names}',
   'lay.labels': 'Labels',
@@ -269,6 +272,14 @@ const en = {
   'type.actor': 'Actuators',
   'type.autobody': 'Body & structure',
   'type.other': 'Other',
+  'srv.bad_name': 'The server refused the name: use letters, digits, spaces and . _ - ( ), at most 80 characters.',
+  'srv.not_found': 'Not found on the server.',
+  'srv.empty': 'Nothing was sent to the server.',
+  'srv.too_large': 'The model is too large for the server.',
+  'srv.not_a_cmodel': 'The server did not accept the file as a .cmodel.',
+  'srv.method_not_allowed': 'The server does not support this action.',
+  'srv.other': 'The server answered: {detail}',
+  'srv.offline': 'The server could not be reached ({detail}).',
 } as const;
 
 export type Key = keyof typeof en;
@@ -391,6 +402,7 @@ const zh: Record<Key, string> = {
   'lay.range90': '90% 反射率',
   'lay.range10': '10% 反射率',
   'lay.noRange': '未给出量程',
+  'lay.centred': '外形以模块的安装位置为中心绘制（模型中每个模块只记录一个安装点，没有说明它对应模块的哪个部位）。',
   'lay.noRangeHint': '虚线边缘：模型未给出量程',
   'lay.unplaced': '未设置位姿：{names}',
   'lay.labels': '标签',
@@ -536,6 +548,14 @@ const zh: Record<Key, string> = {
   'type.actor': '执行机构',
   'type.autobody': '车体结构',
   'type.other': '其他',
+  'srv.bad_name': '服务器拒绝该名称：只能使用字母、数字、空格和 . _ - ( )，最多 80 个字符。',
+  'srv.not_found': '服务器上没有找到。',
+  'srv.empty': '没有向服务器发送任何内容。',
+  'srv.too_large': '模型太大，服务器无法保存。',
+  'srv.not_a_cmodel': '服务器不接受该文件：不是有效的 .cmodel。',
+  'srv.method_not_allowed': '服务器不支持此操作。',
+  'srv.other': '服务器返回：{detail}',
+  'srv.offline': '无法连接服务器（{detail}）。',
 };
 
 export const DICTS = { en, zh } as const;
@@ -605,6 +625,24 @@ const ENGLISH_TITLE = new Map(RULES.map((r) => [r.id, r.title]));
 export function useRuleTitle(): (id: string) => string {
   const lang = useStore((s) => s.lang);
   return (id) => ruleTitle(lang, id, ENGLISH_TITLE.get(id) ?? id);
+}
+
+const SERVER_CODES = new Set(['bad_name', 'not_found', 'empty', 'too_large', 'not_a_cmodel', 'method_not_allowed']);
+/** Any thrown value as text in the current language: core messages and server errors are translated. */
+export function errorText(lang: Lang, err: unknown): string {
+  if (err instanceof CodedError) return localize(lang, messageOf(err));
+  if (err instanceof ApiError) return SERVER_CODES.has(err.code) ? translate(lang, `srv.${err.code}` as Key) : translate(lang, 'srv.other', { detail: err.message });
+  if (err instanceof TypeError) return translate(lang, 'srv.offline', { detail: err.message }); // fetch failed
+  return err instanceof Error ? err.message : String(err);
+}
+export function useErrorText(): (err: unknown) => string {
+  const lang = useStore((s) => s.lang);
+  return (err) => errorText(lang, err);
+}
+/** A finding or other core message in the current language. */
+export function useMessage(): (m: Message) => string {
+  const lang = useStore((s) => s.lang);
+  return (m) => localize(lang, m);
 }
 
 /** Label of a protocol main type (the 18 standard categories); unknown types show as they are. */

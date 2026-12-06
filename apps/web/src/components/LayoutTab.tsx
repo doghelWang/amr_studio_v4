@@ -40,6 +40,57 @@ function wedge(cx: number, cy: number, r: number, from: number, to: number): str
   return `M ${cx} ${cy} L ${p0[0]} ${p0[1]} A ${r} ${r} 0 ${large} 1 ${p1[0]} ${p1[1]} Z`;
 }
 
+interface Placed { id: string; x: number; y: number; anchor: 'start' | 'middle' | 'end'; leader?: [number, number, number, number] }
+/**
+ * Label positions that do not overlap each other (in model units, v up). Each label tries spots around its module,
+ * most important modules first (the selected one, then sensors, then the rest by size); a label with no free spot is
+ * left out (its name stays in the tooltip).
+ */
+function placeLabels(items: LayoutItem[], view: Exclude<View, '3d'>, font: number, selected: string | null): Placed[] {
+  const ax = AXES[view];
+  const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const hit = (b: (typeof taken)[number]) => taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
+  const rank = (it: LayoutItem) => (idOf(it.module) === selected ? 0 : it.type === 'sensor' ? 1 : 2);
+  const size = (it: LayoutItem) => (it.shape ? Math.max(it.shape.l, it.shape.w, it.shape.h) : 0);
+  const order = items.filter((it) => it.type !== 'chassis').sort((a, b) => rank(a) - rank(b) || size(b) - size(a));
+  // module outlines are obstacles too (the vehicle body is not: labels sit inside it), so a label never covers a part
+  const boxOf = (it: LayoutItem) => {
+    const o = outline(it, view);
+    if (!o) return null;
+    if (o.kind === 'circle') return { x0: o.cx - o.r!, x1: o.cx + o.r!, y0: o.cy - o.r!, y1: o.cy + o.r!, id: idOf(it.module) };
+    const c = Math.abs(Math.cos(rad(o.rot ?? 0))), sn = Math.abs(Math.sin(rad(o.rot ?? 0)));
+    const hw = (o.a! * c + o.b! * sn) / 2, hh = (o.a! * sn + o.b! * c) / 2;
+    return { x0: o.cx - hw, x1: o.cx + hw, y0: o.cy - hh, y1: o.cy + hh, id: idOf(it.module) };
+  };
+  const shapes = order.map(boxOf).filter((b): b is NonNullable<ReturnType<typeof boxOf>> => !!b);
+  const covers = (b: (typeof taken)[number], self: string) => shapes.some((t) => t.id !== self && b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
+  const out: Placed[] = [];
+  for (const it of order) {
+    const o = outline(it, view);
+    const cx = o?.cx ?? ax.u(it.pose.x, it.pose.y, it.pose.z), cy = o?.cy ?? ax.v(it.pose.x, it.pose.y, it.pose.z);
+    const r = o ? (o.r ?? Math.max(o.a ?? 0, o.b ?? 0) / 2) : font * 0.4;
+    const w = it.name.length * font * 0.58, h = font * 1.15, gap = font * 0.35;
+    // first ring: right next to the module; further rings: pulled out, with a leader line back to it
+    const ring = (d: number): [number, number, Placed['anchor']][] => [
+      [cx, cy + r + d, 'middle'], [cx, cy - r - d - h, 'middle'], [cx + r + d, cy - h / 2, 'start'], [cx - r - d, cy - h / 2, 'end'],
+      [cx + r + d, cy + r + d * 0.6, 'start'], [cx - r - d, cy + r + d * 0.6, 'end'], [cx + r + d, cy - r - d * 0.6 - h, 'start'], [cx - r - d, cy - r - d * 0.6 - h, 'end'],
+    ];
+    const spots = [...ring(gap).map((x) => [...x, false] as const), ...[2.5, 4.5, 7].flatMap((k) => ring(gap + h * k).map((x) => [...x, true] as const))];
+    for (const [x, y, anchor, far] of spots) {
+      const x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+      const box = { x0, x1: x0 + w, y0: y, y1: y + h };
+      if (hit(box) || covers(box, idOf(it.module))) continue;
+      taken.push(box);
+      // a leader line from the module's edge to the label's nearest edge point
+      const lx = x, ly = y + h / 2;
+      const dx = lx - cx, dy = ly - cy, len = Math.hypot(dx, dy) || 1;
+      out.push({ id: idOf(it.module), x, y: y + h * 0.15, anchor, ...(far ? { leader: [cx + (dx / len) * r, cy + (dy / len) * r, lx, y < cy ? y + h : y] as [number, number, number, number] } : {}) });
+      break;
+    }
+  }
+  return out;
+}
+
 function Plan({ items, view, showLabels, showFov, selected, onPick, onOpen }: {
   items: LayoutItem[]; view: Exclude<View, '3d'>; showLabels: boolean; showFov: boolean; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void;
 }) {
@@ -75,6 +126,7 @@ function Plan({ items, view, showLabels, showFov, selected, onPick, onOpen }: {
   const stroke = scale * 1.2;
   const font = scale * 12.5;
   const ax = AXES[view];
+  const labels = useMemo(() => (showLabels ? new Map(placeLabels(items, view, font, selected).map((l) => [l.id, l])) : new Map<string, Placed>()), [items, view, font, selected, showLabels]);
 
   return (
     <div className="plan">
@@ -121,10 +173,21 @@ function Plan({ items, view, showLabels, showFov, selected, onPick, onOpen }: {
                 {o?.kind === 'rect' && <rect x={o.cx - o.a! / 2} y={o.cy - o.b! / 2} width={o.a} height={o.b} strokeWidth={stroke} transform={o.rot ? `rotate(${o.rot} ${o.cx} ${o.cy})` : undefined} />}
                 {!o && <circle cx={cu} cy={cv} r={stroke * 4} strokeWidth={stroke} />}
                 {view === 'top' && it.fov && <line x1={cu} y1={cv} x2={cu + Math.cos(rad(it.pose.yaw)) * stroke * 25} y2={cv + Math.sin(rad(it.pose.yaw)) * stroke * 25} className="heading" strokeWidth={stroke * 1.5} />}
-                {showLabels && it.type !== 'chassis' && <text x={cu} y={-cv - font * 0.6} fontSize={font} transform="scale(1,-1)" textAnchor="middle">{it.name}</text>}
               </g>
             );
           })}
+          {/* labels last, above every outline */}
+          <g className="labels">
+            {items.filter((it) => labels.has(idOf(it.module))).map((it) => {
+              const l = labels.get(idOf(it.module))!;
+              return (
+                <g key={l.id}>
+                  {l.leader && <line x1={l.leader[0]} y1={l.leader[1]} x2={l.leader[2]} y2={l.leader[3]} className="leader" />}
+                  <text x={l.x} y={-l.y} fontSize={font} transform="scale(1,-1)" textAnchor={l.anchor} className={selected === l.id ? 'sel' : ''}>{it.name}</text>
+                </g>
+              );
+            })}
+          </g>
         </g>
       </svg>
     </div>
@@ -164,6 +227,7 @@ export function LayoutTab() {
         {view === 'top' && (
           <p className="legend"><span className="sw fov-full" /> {t('lay.fov')} <span className="sw fov-used" /> {t('lay.used')} <span className="muted">· {t('lay.range')} {t('lay.range90')} / {t('lay.range10')} · {t('lay.noRangeHint')}</span></p>
         )}
+        <p className="muted small">{t('lay.centred')}</p>
         {sel && (
           <p>
             <b>{t('lay.selected')}:</b> {sel.name} <span className="muted">({typeLabel(t, sel.type)})</span> · {t('lay.pose')} x {Math.round(sel.pose.x)}, y {Math.round(sel.pose.y)}, z {Math.round(sel.pose.z)} mm, yaw {Math.round(sel.pose.yaw)}°

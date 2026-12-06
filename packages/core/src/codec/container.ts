@@ -5,17 +5,18 @@
  */
 import { unzipSync } from 'fflate';
 import SparkMD5 from 'spark-md5';
+import { CodedError, type Message } from '../messages';
 
 export const DESC_FILE = 'ModelFileDesc.json';
 export interface FileDescEntry { md5: string; name: string; type: string; version?: string; [k: string]: unknown }
-export class CmodelError extends Error {}
+export class CmodelError extends CodedError {}
 
 export function md5Hex(bytes: Uint8Array): string {
   const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   return SparkMD5.ArrayBuffer.hash(buf);
 }
 
-export interface Container { zip: Record<string, Uint8Array>; desc: FileDescEntry[]; issues: string[] }
+export interface Container { zip: Record<string, Uint8Array>; desc: FileDescEntry[]; issues: Message[] }
 
 /** Unzip and read the file description. Throws CmodelError when the bytes are not a cmodel. */
 export function readContainer(bytes: Uint8Array): Container {
@@ -23,22 +24,22 @@ export function readContainer(bytes: Uint8Array): Container {
   try {
     zip = unzipSync(bytes);
   } catch {
-    throw new CmodelError('Not a .cmodel file (a zip archive is expected)');
+    throw new CmodelError('file.notZip');
   }
   const descBytes = zip[DESC_FILE];
-  if (!descBytes) throw new CmodelError(`${DESC_FILE} is missing from the archive`);
+  if (!descBytes) throw new CmodelError('file.noDesc', { file: DESC_FILE });
   let desc: FileDescEntry[];
   try {
     desc = JSON.parse(new TextDecoder().decode(descBytes)).ModelFileDesc;
   } catch {
-    throw new CmodelError(`${DESC_FILE} is not valid JSON`);
+    throw new CmodelError('file.descJson', { file: DESC_FILE });
   }
-  if (!Array.isArray(desc)) throw new CmodelError(`${DESC_FILE} has no ModelFileDesc list`);
-  const issues: string[] = [];
+  if (!Array.isArray(desc)) throw new CmodelError('file.descList', { file: DESC_FILE });
+  const issues: Message[] = [];
   for (const e of desc) {
     const data = zip[e.name];
-    if (!data) issues.push(`${e.name} is listed in ${DESC_FILE} but missing from the archive`);
-    else if (e.md5 && md5Hex(data) !== e.md5) issues.push(`${e.name}: MD5 does not match ${DESC_FILE}`);
+    if (!data) issues.push({ code: 'file.listedMissing', vars: { file: e.name, desc: DESC_FILE } });
+    else if (e.md5 && md5Hex(data) !== e.md5) issues.push({ code: 'file.md5', vars: { file: e.name, desc: DESC_FILE } });
   }
   return { zip, desc, issues };
 }

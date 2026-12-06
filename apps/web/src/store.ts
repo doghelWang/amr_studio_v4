@@ -1,6 +1,7 @@
 import { create } from 'zustand';
+import { localize } from './messages-zh';
 import {
-  findModule, loadCatalog, nameOf, openCmodel, restore, saveCmodel, snapshot, uuidOf, validate,
+  findModule, messageOf, loadCatalog, nameOf, openCmodel, restore, saveCmodel, snapshot, uuidOf, validate,
   type Catalog, type ModuleRef, type Project, type Report, type Snapshot,
 } from '@amr/core';
 
@@ -108,7 +109,7 @@ export const useStore = create<State>((set, get) => ({
     } catch (err) {
       restore(project, before); // an edit either applies completely or not at all
       set({ rev: rev + 1 });
-      return (err as Error).message;
+      return localize(get().lang, messageOf(err));
     }
     set({ rev: rev + 1, report: validate(project), undo: [...undo, before].slice(-LIMIT), redo: [], unsaved: true });
     return null;

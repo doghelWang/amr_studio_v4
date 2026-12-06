@@ -5,6 +5,7 @@
 import { decode, encode, CompType, type ModuleInfo } from '../proto/index';
 import { openCmodel } from '../codec/cmodel';
 import { mainTypeOf, nameOf, productOf, subTypeOf, sysOf, vendorOf, valueOf, interfacesOf } from '../model/view';
+import { CodedError } from '../messages';
 
 export interface CatalogEntry {
   id: string; name: string; desc: string; sys: string; subSys: string;
@@ -83,16 +84,16 @@ export class Catalog {
   }
   /** Bytes of the empty starting model (no modules; function prototypes and capability library). */
   blank(): Uint8Array {
-    if (!this.data.blank) throw new Error('The catalog has no blank model; run npm run gen');
+    if (!this.data.blank) throw new CodedError('catalog.noBlank');
     return fromBase64(this.data.blank);
   }
   /** Decode a template, ready for `addTemplate`. */
   template(id: string): ModuleInfo {
     const ref = this.refTemplates.get(id);
     if (ref) return decode('comp', ref);
-    if (id.includes(REF_SEP)) throw new Error(`Unknown reference module "${id}" (references: ${this.references.join(', ') || 'none'})`);
+    if (id.includes(REF_SEP)) throw new CodedError('catalog.unknownRef', { id, refs: this.references.join(', ') || '—' });
     const e = this.byId(id);
-    if (!e) throw new Error(`Unknown catalog entry "${id}"`);
+    if (!e) throw new CodedError('catalog.unknown', { id });
     return decode('comp', fromBase64(e.data));
   }
 }

@@ -298,6 +298,40 @@ const step = async (name, fn) => {
       }
       assert.match(await page.locator('.bar').innerText(), /41 个模块/);
     });
+    await step('中文: checks, edit errors and file errors are in Chinese too', async () => {
+      await page.getByRole('tab', { name: /校验与导出/ }).click();
+      await page.locator('.chip.info input').check();
+      const text = await page.locator('.findings').innerText();
+      assert.match(text, /[一-鿿]/);
+      assert.doesNotMatch(text, /\b(is|are|not|has|the)\b/, 'an English sentence is left in the Chinese check list');
+      await page.getByRole('tab', { name: /装备工坊/ }).click();
+      await page.locator('.tree .item', { hasText: 'laser-Front' }).click();
+      const port = page.locator('.field[data-path="if/ETH_1/param/port"] input');
+      await port.fill('abc'); await port.blur();
+      assert.match(await page.locator('.field[data-path="if/ETH_1/param/port"] .note').innerText(), /需要填写数字/);
+      await page.getByRole('button', { name: '关闭' }).click();
+      await page.getByTestId('file-input').setInputFiles(path.join(ROOT, 'package.json'));
+      await page.locator('.toast.error').waitFor();
+      assert.match(await page.locator('.toast.error').innerText(), /不是 \.cmodel 文件/);
+      await page.getByTestId('file-input').setInputFiles(FIX('mq-q3-actuator.cmodel'));
+      await page.locator('.bar').waitFor();
+    });
+    await step('layout labels never overlap, even on the 41-module model', async () => {
+      await page.getByRole('tab', { name: /布局/ }).click();
+      await page.locator('.plan svg').waitFor();
+      const overlaps = await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll('.plan text')].map((t) => t.getBoundingClientRect());
+        let n = 0;
+        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i], b = boxes[j];
+          if (a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1) n++;
+        }
+        return { n, labels: boxes.length };
+      });
+      assert.equal(overlaps.n, 0, `${overlaps.n} overlapping labels`);
+      assert.ok(overlaps.labels >= 15, `only ${overlaps.labels} labels placed`);
+      await shot('zh-04-layout');
+    });
     await step('dark theme', async () => {
       await page.getByRole('tab', { name: /布局/ }).click();
       await page.getByLabel('配色主题').selectOption('dark');

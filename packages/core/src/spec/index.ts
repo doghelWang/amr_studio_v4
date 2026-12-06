@@ -14,6 +14,7 @@ import {
   buses, findModule, ifaceValue, interfacesOf, links, mainTypeOf, modules, nameOf, portLabel, poseOf, productOf, rows,
   subTypeOf, vendorOf, type Scalar,
 } from '../model/view';
+import { messageOf, type Message } from '../messages';
 
 export interface SpecModule {
   /** Catalog template id. Omit to change a module that already exists in the base. */
@@ -78,8 +79,12 @@ export interface CompileResult {
 }
 
 export class SpecError extends EditError {
-  constructor(readonly specPath: string, message: string) {
-    super(`${specPath}: ${message}`);
+  /** the problem itself, without the spec path */
+  readonly detail: Message;
+  constructor(readonly specPath: string, detail: Message | string) {
+    const d: Message = typeof detail === 'string' ? { code: 'raw', vars: { text: detail } } : detail;
+    super('spec.at', { at: specPath, detail: d });
+    this.detail = d;
   }
 }
 
@@ -122,7 +127,7 @@ function plan(spec: AmrSpec): { op: Op; at: string; source: Source }[] {
     const at = `modules[${i}]`;
     const touches = m.params || m.pose || m.remove || m.enabled !== undefined;
     if (!touches) return;
-    if (!m.name) throw new SpecError(at, 'give the module a name to set its parameters (assemblies: name each module through names)');
+    if (!m.name) throw new SpecError(at, { code: 'spec.needName', vars: {} });
     const target = m.name;
     if (m.remove) { out.push({ op: { op: 'remove', module: target }, at: `${at}.remove`, source: 'spec' }); return; }
     if (m.enabled !== undefined) out.push({ op: { op: 'enable', module: target, enabled: m.enabled }, at: `${at}.enabled`, source: 'spec' });
@@ -130,7 +135,7 @@ function plan(spec: AmrSpec): { op: Op; at: string; source: Source }[] {
     for (const [k, v] of Object.entries(m.pose ?? {})) {
       if (v === undefined) continue;
       if (k === 'parent') { out.push({ op: { op: 'pose', module: target, parent: String(v) }, at: `${at}.pose.parent`, source: 'spec' }); continue; }
-      if (!POSE_PATH[k]) throw new SpecError(`${at}.pose.${k}`, `unknown pose field (use ${Object.keys(POSE_PATH).join(', ')}, parent)`);
+      if (!POSE_PATH[k]) throw new SpecError(`${at}.pose.${k}`, { code: 'spec.poseField', vars: { fields: Object.keys(POSE_PATH).join(', ') } });
       const path = `struct/${POSE_PATH[k]}`;
       out.push({ op: { op: 'set', module: target, path, value: v as number }, at: `${at}.pose.${k}`, source: assumed.has(`${target}.pose.${k}`) ? 'assumed' : src(target, path) });
     }
@@ -166,7 +171,7 @@ function allocate(p: Project, spec: AmrSpec, explicit: Set<string>): CompileResu
   const derived: CompileResult['derived'] = [];
   const busOf = (ref: string) => {
     const bus = buses(p).find((b) => b.ports.some((pt) => portLabel(pt) === ref));
-    if (!bus) throw new SpecError('allocate', `${ref} is not connected to anything`);
+    if (!bus) throw new SpecError('allocate', { code: 'spec.notConnected', vars: { ref } });
     return bus;
   };
   for (const [i, a] of (spec.allocate?.canNodeIds ?? []).entries()) {
@@ -182,7 +187,7 @@ function allocate(p: Project, spec: AmrSpec, explicit: Set<string>): CompileResu
       try {
         applyOps(p, [{ op: 'set', module: nameOf(pt.module.comp), path: `if/${pt.iface.key}/param/nodeId`, value: next }]);
       } catch (err) {
-        throw new SpecError(`allocate.canNodeIds[${i}]`, (err as Error).message);
+        throw new SpecError(`allocate.canNodeIds[${i}]`, messageOf(err));
       }
       derived.push({ module: nameOf(pt.module.comp), path: `if/${pt.iface.key}/param/nodeId`, value: next, rule: `canNodeIds on ${a.bus}` });
       used.add(next++);
@@ -199,7 +204,7 @@ function allocate(p: Project, spec: AmrSpec, explicit: Set<string>): CompileResu
       try {
         applyOps(p, [{ op: 'set', module: nameOf(pt.module.comp), path: `if/${pt.iface.key}/param/ip`, value: ip }]);
       } catch (err) {
-        throw new SpecError(`allocate.ips[${i}]`, (err as Error).message);
+        throw new SpecError(`allocate.ips[${i}]`, messageOf(err));
       }
       derived.push({ module: nameOf(pt.module.comp), path: `if/${pt.iface.key}/param/ip`, value: ip, rule: `ips on ${a.bus}` });
     }
@@ -247,7 +252,7 @@ export function compileSpec(input: AmrSpec, catalog: Catalog, base?: Uint8Array)
   const spec = resolveNames(input, catalog);
   return withSeededUuids(`amr:${spec.amr}`, () => {
     const baseBytes = base ?? (spec.base && spec.base !== 'blank' ? catalog.reference(spec.base) : undefined);
-    if (spec.base && spec.base !== 'blank' && !baseBytes) throw new SpecError('base', `"${spec.base}" is neither blank nor a known reference model (${catalog.references.join(', ') || 'none registered'})`);
+    if (spec.base && spec.base !== 'blank' && !baseBytes) throw new SpecError('base', { code: 'spec.base', vars: { base: spec.base, refs: catalog.references.join(', ') || '—' } });
     const project = openCmodel(baseBytes ?? catalog.blank(), spec.amr);
     if (spec.clear) clearProject(project);
     const steps = plan(spec);
@@ -261,7 +266,7 @@ export function compileSpec(input: AmrSpec, catalog: Catalog, base?: Uint8Array)
       try {
         r = applyOps(project, [step.op], catalog);
       } catch (err) {
-        throw new SpecError(step.at, err instanceof BatchError ? err.message.replace(/^operation 1 \([^)]*\): /, '') : (err as Error).message);
+        throw new SpecError(step.at, err instanceof BatchError ? err.cause : messageOf(err));
       }
       added.push(...r.added);
       functions.push(...r.functions);

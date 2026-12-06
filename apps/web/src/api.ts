@@ -1,13 +1,21 @@
 /** Client for the Worker storage API. Every failure becomes an Error with the server's own explanation. */
 export interface SavedProject { name: string; modules?: number; bytes?: number; savedAt?: string }
 
+/** A failed API call: the server's error code (shown translated) and its own explanation. */
+export class ApiError extends Error {
+  constructor(readonly code: string, readonly status: number, detail: string) {
+    super(detail);
+  }
+}
+
 async function fail(r: Response): Promise<never> {
-  let detail = `${r.status} ${r.statusText}`;
+  let detail = `${r.status} ${r.statusText}`, code = 'http';
   try {
     const j = (await r.json()) as { detail?: string; error?: string };
     detail = j.detail ?? j.error ?? detail;
+    code = j.error ?? code;
   } catch { /* not JSON: keep the status text */ }
-  throw new Error(detail);
+  throw new ApiError(code, r.status, detail);
 }
 
 export async function listProjects(): Promise<SavedProject[]> {

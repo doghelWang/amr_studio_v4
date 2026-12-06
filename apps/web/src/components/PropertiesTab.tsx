@@ -3,7 +3,7 @@ import {
   applyOps, interfacesOf, mainTypeOf, modules, nameOf, portIndex, portLabel, productOf, removeModule, renameModule, rows, setAttr,
   setDisabled, subTypeOf, uuidOf, vendorOf, type AttrRow, type Finding, type Scalar,
 } from '@amr/core';
-import { typeLabel, useRuleTitle, useT } from '../i18n';
+import { typeLabel, useMessage, useRuleTitle, useT } from '../i18n';
 import { idOf, selectedModule, useStore } from '../store';
 
 const NUMERIC = ['int32', 'uint32', 'int64', 'uint64', 'float', 'double'];
@@ -11,6 +11,7 @@ const NUMERIC = ['int32', 'uint32', 'int64', 'uint64', 'float', 'double'];
 /** One parameter. Commits on blur / Enter / change; a rejected value is shown next to the field and nothing is saved. */
 export function Field({ row, moduleNames, onCommit, finding }: { row: AttrRow; moduleNames?: Map<string, string>; onCommit: (v: Scalar) => string | null; finding?: Finding }) {
   const t = useT();
+  const msg = useMessage();
   const [draft, setDraft] = useState(String(row.value));
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { setDraft(String(row.value)); setError(null); }, [row.value]);
@@ -59,7 +60,7 @@ export function Field({ row, moduleNames, onCommit, finding }: { row: AttrRow; m
     <div className={`field${error || outOfRange || finding ? ' bad' : ''}${row.hidden ? ' hidden-attr' : ''}`} style={{ paddingLeft: 12 + row.depth * 18 }} data-path={row.path}>
       <label title={row.path}>{label}{row.required && <i className="req" title={t('mod.required')}>*</i>}<small>{row.key !== label ? row.key : ''}</small></label>
       <div className="control">{editor}{row.unit && <span className="unit">{row.unit}</span>}</div>
-      <div className="note">{error ?? finding?.message ?? (outOfRange ? t('mod.outside', { range: hint }) : hint)}</div>
+      <div className="note">{error ?? (finding ? msg(finding) : undefined) ?? (outOfRange ? t('mod.outside', { range: hint }) : hint)}</div>
     </div>
   );
 }
@@ -76,6 +77,7 @@ function Section({ title, count, children, open = true }: { title: string; count
 export function PropertiesTab() {
   const t = useT();
   const rule = useRuleTitle();
+  const msg = useMessage();
   const { project, rev, selected, edit, select, report, notify, setTab } = useStore();
   const [showHidden, setShowHidden] = useState(false);
   const m = selectedModule({ project, selected });
@@ -146,7 +148,7 @@ export function PropertiesTab() {
 
       {findings.length > 0 && (
         <ul className="findings inline">
-          {findings.map((f, i) => <li key={i} className={f.level}><b>{t(`chk.level.${f.level}`)}</b> <span className="rtitle">{rule(f.rule)}</span> {f.message}</li>)}
+          {findings.map((f, i) => <li key={i} className={f.level}><b>{t(`chk.level.${f.level}`)}</b> <span className="rtitle">{rule(f.rule)}</span> {msg(f)}</li>)}
         </ul>
       )}
 

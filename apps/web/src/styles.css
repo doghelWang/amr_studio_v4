@@ -253,7 +253,9 @@ h3.sub { margin: 20px 0 10px; font-size: 15px; }
 .plan .mod.t-button rect, .plan .mod.t-button circle { fill: var(--error-soft); stroke: var(--error); }
 .plan .mod.sel rect, .plan .mod.sel circle { stroke: var(--accent); stroke-width: 3px; fill: var(--accent); fill-opacity: .35; vector-effect: non-scaling-stroke; }
 .plan .mod.off { opacity: .4; }
-.plan .mod text { fill: var(--text); pointer-events: none; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.plan .labels text { fill: var(--text); pointer-events: none; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.plan .labels .leader { stroke: var(--muted); stroke-width: 1px; vector-effect: non-scaling-stroke; opacity: .7; }
+.plan .labels text.sel { fill: var(--accent); font-weight: 600; }
 .plan .heading { stroke: var(--accent); }
 .fov-full { fill: var(--accent); fill-opacity: .035; stroke: none; }
 .fov-used { fill: var(--accent); fill-opacity: .08; stroke: none; }

@@ -47,11 +47,14 @@ export async function runAsync(argv: string[], out: (s: string) => void = consol
   return pending ? await pending : code;
 }
 
+/** A command-line mistake (the terminal is English-only, so these are plain text). */
+class UsageError extends Error {}
+
 export function run(argv: string[], out: (s: string) => void = console.log): number {
   const args = [...argv];
   const cmd = args.shift();
   const need = (n: number) => {
-    if (args.length < n) throw new CmodelError(`"${cmd}" needs ${n} argument(s)\n\n${USAGE}`);
+    if (args.length < n) throw new UsageError(`"${cmd}" needs ${n} argument(s)\n\n${USAGE}`);
   };
   switch (cmd) {
     case 'info': {
@@ -74,7 +77,7 @@ export function run(argv: string[], out: (s: string) => void = console.log): num
       need(2);
       const p = readCmodel(args[0]);
       const m = findModule(p, args[1]);
-      if (!m) throw new CmodelError(`No module "${args[1]}" in ${args[0]}`);
+      if (!m) throw new UsageError(`No module "${args[1]}" in ${args[0]}`);
       for (const r of rows(m.comp)) {
         if (r.hidden && !all) continue;
         const range = r.min !== undefined || r.max !== undefined ? ` [${r.min ?? ''} … ${r.max ?? ''}]` : '';
@@ -125,7 +128,7 @@ export function run(argv: string[], out: (s: string) => void = console.log): num
       need(4);
       const p = readCmodel(args[0]);
       const m = findModule(p, args[1]);
-      if (!m) throw new CmodelError(`No module "${args[1]}" in ${args[0]}`);
+      if (!m) throw new UsageError(`No module "${args[1]}" in ${args[0]}`);
       setAttr(p, m, args[2], args[3]);
       writeCmodel(outFile ?? args[0], p);
       out(`${args[1]} ${args[2]} = ${args[3]}  → ${outFile ?? args[0]}`);
@@ -145,7 +148,7 @@ export function run(argv: string[], out: (s: string) => void = console.log): num
       const refs: string[] = [];
       for (let r = opt(args, '--ref'); r; r = opt(args, '--ref')) refs.push(r);
       need(1);
-      if (!outFile) throw new CmodelError('build needs -o <out.cmodel>');
+      if (!outFile) throw new UsageError('build needs -o <out.cmodel>');
       return withCatalog(async (cat) => {
         for (const r of refs) cat.addReference(basename(r).replace(/\.cmodel$/i, ''), new Uint8Array(readFileSync(r)));
         const spec = YAML.parse(readFileSync(args[0], 'utf8')) as AmrSpec;
@@ -176,7 +179,7 @@ export function run(argv: string[], out: (s: string) => void = console.log): num
 
 if (process.argv[1] && /main\.[tj]s$/.test(process.argv[1])) {
   runAsync(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
-    if (err instanceof CmodelError || err instanceof EditError || (err as NodeJS.ErrnoException).code === 'ENOENT') {
+    if (err instanceof CmodelError || err instanceof EditError || err instanceof UsageError || (err as NodeJS.ErrnoException).code === 'ENOENT') {
       console.error(`amr: ${(err as Error).message}`);
       process.exitCode = 2;
     } else throw err;

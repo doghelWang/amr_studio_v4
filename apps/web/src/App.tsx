@@ -1,17 +1,18 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { modules } from '@amr/core';
 import { deleteProject, listProjects, loadProject, saveProject, type SavedProject } from './api';
-import { useT } from './i18n';
+import { useErrorText, useT } from './i18n';
 import { CatalogTab, CompareTab } from './components/Tabs';
 import { ChassisTab } from './components/ChassisTab';
 import { CheckTab } from './components/CheckTab';
 import { FunctionsTab } from './components/FunctionsTab';
 import { ModuleTree } from './components/ModuleTree';
 import { NewModel } from './components/NewModel';
+import { Prefs } from './components/Prefs';
 import { OverviewTab } from './components/OverviewTab';
 import { PropertiesTab } from './components/PropertiesTab';
 import { WiringTab } from './components/WiringTab';
-import { download, TAB_ORDER, useStore, type Tab, type Theme } from './store';
+import { download, TAB_ORDER, useStore, type Tab } from './store';
 
 // the layout view pulls in three.js for its 3D mode, so it loads on first use
 const LayoutTab = lazy(() => import('./components/LayoutTab').then((m) => ({ default: m.LayoutTab })));
@@ -19,32 +20,20 @@ const LayoutTab = lazy(() => import('./components/LayoutTab').then((m) => ({ def
 export function useOpenFile(): (file: File) => Promise<void> {
   const open = useStore((s) => s.open);
   const notify = useStore((s) => s.notify);
+  const errText = useErrorText();
   return useCallback(async (file: File) => {
     try {
       open(new Uint8Array(await file.arrayBuffer()), file.name.replace(/\.(cmodel|zip)$/i, ''));
     } catch (err) {
-      notify('error', `${file.name}: ${(err as Error).message}`);
+      notify('error', `${file.name}: ${errText(err)}`);
     }
-  }, [open, notify]);
+  }, [open, notify, errText]);
 }
 
-function Prefs() {
-  const t = useT();
-  const { lang, setLang, theme, setTheme } = useStore();
-  return (
-    <span className="prefs">
-      <button className="ghost" title={t('lang.title')} onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}>{t('lang.switch')}</button>
-      <select value={theme} title={t('theme.title')} aria-label={t('theme.title')} onChange={(e) => setTheme(e.target.value as Theme)}>
-        <option value="system">{t('theme.system')}</option>
-        <option value="light">{t('theme.light')}</option>
-        <option value="dark">{t('theme.dark')}</option>
-      </select>
-    </span>
-  );
-}
 
 function Welcome() {
   const t = useT();
+  const errText = useErrorText();
   const openFile = useOpenFile();
   const { open, notify, setCreating } = useStore();
   const input = useRef<HTMLInputElement>(null);
@@ -56,8 +45,8 @@ function Welcome() {
   useEffect(() => {
     const name = new URLSearchParams(window.location.search).get('model');
     if (!name) return;
-    loadProject(name).then((b) => open(b, name)).catch((e: Error) => notify('error', `${name}: ${e.message}`));
-  }, [open, notify]);
+    loadProject(name).then((b) => open(b, name)).catch((e: unknown) => notify('error', `${name}: ${errText(e)}`));
+  }, [open, notify]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <main className="welcome">
@@ -88,9 +77,9 @@ function Welcome() {
           <ul>
             {saved.map((p) => (
               <li key={p.name}>
-                <button className="link" onClick={() => loadProject(p.name).then((b) => open(b, p.name)).catch((e: Error) => notify('error', e.message))}>{p.name}</button>
+                <button className="link" onClick={() => loadProject(p.name).then((b) => open(b, p.name)).catch((e: unknown) => notify('error', `${p.name}: ${errText(e)}`))}>{p.name}</button>
                 <span className="muted">{t('welcome.modules', { n: p.modules ?? '?' })}{p.savedAt ? ` · ${new Date(p.savedAt).toLocaleString()}` : ''}</span>
-                <button className="ghost danger" title={t('welcome.deleteTitle')} onClick={() => { if (confirm(t('welcome.deleteConfirm', { name: p.name }))) void deleteProject(p.name).then(refresh).catch((e: Error) => notify('error', e.message)); }}>{t('welcome.delete')}</button>
+                <button className="ghost danger" title={t('welcome.deleteTitle')} onClick={() => { if (confirm(t('welcome.deleteConfirm', { name: p.name }))) void deleteProject(p.name).then(refresh).catch((e: unknown) => notify('error', errText(e))); }}>{t('welcome.delete')}</button>
               </li>
             ))}
           </ul>
@@ -102,6 +91,7 @@ function Welcome() {
 
 function Header() {
   const t = useT();
+  const errText = useErrorText();
   const { project, report, unsaved, undo, redo, undoOnce, redoOnce, exportBytes, markSaved, close, notify, select } = useStore();
   if (!project) return null;
   const onExport = () => {
@@ -114,7 +104,7 @@ function Header() {
       markSaved();
       notify('ok', t('bar.saved', { name: project.name }));
     } catch (err) {
-      notify('error', t('bar.saveFailed', { msg: (err as Error).message }));
+      notify('error', t('bar.saveFailed', { msg: errText(err) }));
     }
   };
   const onClose = () => {

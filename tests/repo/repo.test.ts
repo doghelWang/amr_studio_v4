@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compileSpec, extractSpec, loadCatalog, mainTypeOf, modules, nameOf, openCmodel, RULES, subTypeOf, validate } from '../../packages/core/src/index';
+import { compileSpec, extractSpec, loadCatalog, mainTypeOf, MESSAGES, modules, nameOf, openCmodel, RULES, subTypeOf, validate } from '../../packages/core/src/index';
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const tracked = (...globs: string[]) => execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...globs], { encoding: 'utf8' }).split('\n').filter(Boolean);
@@ -87,6 +87,21 @@ describe('the web UI speaks Chinese and English: all text goes through t()', () 
     expect(hits).toEqual([]);
   });
 
+  it('every core message has a Chinese template with the same placeholders', async () => {
+    const { MSG_ZH } = await import('../../apps/web/src/messages-zh');
+    const names = (t: string) => [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+    const wrong = (Object.keys(MESSAGES) as (keyof typeof MESSAGES)[]).filter((k) => !MSG_ZH[k] || names(MSG_ZH[k]) !== names(MESSAGES[k]));
+    expect(wrong).toEqual([]);
+  });
+
+  it('errors and findings reach the screen translated (no raw .message in the UI; mark a deliberate one with `lint-allow: message`)', () => {
+    const hits: string[] = [];
+    for (const f of UI) code(f).split('\n').forEach((line, i) => {
+      if (/\.message\b/.test(line) && !/lint-allow: message/.test(readFileSync(f, 'utf8').split('\n')[i])) hits.push(`${f}:${i + 1}`);
+    });
+    expect(hits).toEqual([]);
+  });
+
   it('every check rule has a Chinese title', () => {
     const zh = readFileSync('apps/web/src/i18n.ts', 'utf8');
     const missing = RULES.map((r) => r.id).filter((id) => !zh.includes(`'${id}': '`));
@@ -98,7 +113,7 @@ describe('the web UI speaks Chinese and English: all text goes through t()', () 
     const keys = [...dict.slice(0, dict.indexOf('export type Key')).matchAll(/^ {2}'([\w.]+)':/gm)].map((m) => m[1]);
     const src = tracked('apps/web/src/**').filter((f) => /\.tsx?$/.test(f) && !f.endsWith('i18n.ts')).map((f) => readFileSync(f, 'utf8')).join('\n');
     // keys built from data (`tab.${id}`, `type.${mainType}`, …) count as used through their prefix
-    const prefixes = [...src.matchAll(/`([\w.]+\.)\$\{/g)].map((m) => m[1]).concat(['type.']);
+    const prefixes = [...(src + dict).matchAll(/`([\w.]+\.)\$\{/g)].map((m) => m[1]).concat(['type.']);
     const unused = keys.filter((k) => !src.includes(`'${k}'`) && !prefixes.some((p) => k.startsWith(p)));
     expect(unused).toEqual([]);
   });

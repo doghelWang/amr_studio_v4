@@ -8,8 +8,9 @@ import {
   allRows, bindings, findRow, interfacesOf, mainTypeOf, modules, nameOf, portIndex, uuidOf, valueField,
   type Binding, type ModuleRef, type Scalar,
 } from './view';
+import { CodedError } from '../messages';
 
-export class EditError extends Error {}
+export class EditError extends CodedError {}
 
 const DEFAULT_FIELD: Record<number, string> = {
   [DataType.STRING]: 'string_value', [DataType.IP]: 'string_value', [DataType.BOOL]: 'bool_value',
@@ -50,26 +51,26 @@ export function withSeededUuids<T>(seed: string, fn: () => T): T {
 /** Set the value of one element, keeping the oneof member it already uses. */
 export function setElementValue(el: BaseElement | FuncAttribute, value: Scalar): void {
   const field = valueField(el) ?? DEFAULT_FIELD[el.type];
-  if (!field || field === 'bytes_value') throw new EditError(`"${el.key}" cannot be edited (type ${el.type})`);
+  if (!field || field === 'bytes_value') throw new EditError('edit.notEditable', { key: el.key, type: String(el.type) });
   const rec = el as Record<string, unknown>;
   if (field === 'combo_type') {
     const combo = (rec.combo_type ??= { type_key: '', type_desc: '', type_groups: [] }) as { type_key: string; type_groups?: { key: string }[] };
     const key = String(value);
     const opts = combo.type_groups ?? [];
-    if (opts.length && !opts.some((g) => g.key === key)) throw new EditError(`"${key}" is not an option of "${el.key}" (${opts.map((g) => g.key).join(', ')})`);
+    if (opts.length && !opts.some((g) => g.key === key)) throw new EditError('edit.notOption', { value: key, key: el.key, options: opts.map((g) => g.key).join(', ') });
     combo.type_key = key;
     return;
   }
   if (field === 'bool_value') {
-    if (typeof value === 'string' && !/^(true|false|0|1)$/i.test(value)) throw new EditError(`"${el.key}" expects true or false`);
+    if (typeof value === 'string' && !/^(true|false|0|1)$/i.test(value)) throw new EditError('edit.expectsBool', { key: el.key });
     rec[field] = value === true || value === 1 || /^(true|1)$/i.test(String(value));
     return;
   }
   if (INT_FIELDS.has(field) || FLOAT_FIELDS.has(field)) {
     const n = typeof value === 'number' ? value : Number(String(value).trim());
-    if (String(value).trim() === '' || !Number.isFinite(n)) throw new EditError(`"${el.key}" expects a number`);
-    if (INT_FIELDS.has(field) && !Number.isInteger(n)) throw new EditError(`"${el.key}" expects a whole number`);
-    if (UNSIGNED.has(field) && n < 0) throw new EditError(`"${el.key}" cannot be negative`);
+    if (String(value).trim() === '' || !Number.isFinite(n)) throw new EditError('edit.expectsNumber', { key: el.key });
+    if (INT_FIELDS.has(field) && !Number.isInteger(n)) throw new EditError('edit.expectsInteger', { key: el.key });
+    if (UNSIGNED.has(field) && n < 0) throw new EditError('edit.notNegative', { key: el.key });
     rec[field] = n;
     return;
   }
@@ -79,14 +80,14 @@ export function setElementValue(el: BaseElement | FuncAttribute, value: Scalar):
 /** Set a module parameter addressed by its row path (see `rows`). */
 export function setAttr(p: Project, m: ModuleRef, path: string, value: Scalar): void {
   if (path === 'general/module_name') return renameModule(p, m, String(value));
-  if (path === 'general/module_uuid') throw new EditError('The module UUID cannot be edited');
+  if (path === 'general/module_uuid') throw new EditError('edit.uuid');
   const row = findRow(m.comp, path);
-  if (!row) throw new EditError(`${nameOf(m.comp)} has no parameter "${path}"`);
+  if (!row) throw new EditError('edit.noParam', { module: nameOf(m.comp), path });
   if (row.key === 'parentNodeUuid' && row.el.combo_type) {
     // The parent is a reference to another module, not a choice from a fixed list.
     const target = modules(p).find((o) => uuidOf(o.comp) === String(value));
-    if (!target) throw new EditError('The parent must be an existing module');
-    if (target.comp === m.comp) throw new EditError('A module cannot be its own parent');
+    if (!target) throw new EditError('edit.parentMissing');
+    if (target.comp === m.comp) throw new EditError('edit.parentSelf');
     row.el.combo_type.type_key = String(value);
     if (row.el.combo_type.type_groups.length === 1) row.el.combo_type.type_groups[0].key = String(value);
     touch(p, 'comp');
@@ -107,25 +108,25 @@ export function setDisabled(p: Project, m: ModuleRef, disabled: boolean): void {
  */
 export function setShape(p: Project, m: ModuleRef, size: { l?: number; w?: number; h?: number }): void {
   const s = m.comp.general_attr?.module_shape;
-  if (!s || !(s.box || s.cylinder || s.sphere)) throw new EditError(`${nameOf(m.comp)} has no shape to change`);
-  const ok = (v: number | undefined, what: string) => {
+  if (!s || !(s.box || s.cylinder || s.sphere)) throw new EditError('edit.noShape', { module: nameOf(m.comp) });
+  const ok = (v: number | undefined, what: 'shape.length' | 'shape.width' | 'shape.height') => {
     if (v === undefined) return undefined;
-    if (!Number.isFinite(v) || v < 0) throw new EditError(`${what} must be a number of mm, 0 or more`);
+    if (!Number.isFinite(v) || v < 0) throw new EditError('edit.shapeSize', { what: { code: what, vars: {} } });
     return Math.round(v);
   };
-  const l = ok(size.l, 'Length'), w = ok(size.w, 'Width'), h = ok(size.h, 'Height');
+  const l = ok(size.l, 'shape.length'), w = ok(size.w, 'shape.width'), h = ok(size.h, 'shape.height');
   if (s.box) {
     if (l !== undefined) s.box.size_len = l;
     if (w !== undefined) s.box.size_width = w;
     if (h !== undefined) s.box.size_height = h;
   } else if (s.cylinder) {
-    if (l !== undefined && w !== undefined && l !== w) throw new EditError('A cylinder has one diameter: length and width must match');
+    if (l !== undefined && w !== undefined && l !== w) throw new EditError('edit.cylinder');
     const d = l ?? w;
     if (d !== undefined) s.cylinder.diameter = d;
     if (h !== undefined) s.cylinder.height = h;
   } else if (s.sphere) {
     const d = l ?? w ?? h;
-    if ([l, w, h].some((v) => v !== undefined && v !== d)) throw new EditError('A sphere has one diameter');
+    if ([l, w, h].some((v) => v !== undefined && v !== d)) throw new EditError('edit.sphere');
     if (d !== undefined) s.sphere.diameter = d;
   }
   touch(p, 'comp');
@@ -133,8 +134,8 @@ export function setShape(p: Project, m: ModuleRef, size: { l?: number; w?: numbe
 
 /** Throws unless `name` is a valid module name that no other module (other than `except`) uses. */
 export function assertNameFree(p: Project, name: string, except?: ModuleRef): void {
-  if (!name.trim()) throw new EditError('A module name cannot be empty');
-  if (modules(p).some((o) => o.comp !== except?.comp && nameOf(o.comp) === name.trim())) throw new EditError(`A module named "${name.trim()}" already exists`);
+  if (!name.trim()) throw new EditError('edit.emptyName');
+  if (modules(p).some((o) => o.comp !== except?.comp && nameOf(o.comp) === name.trim())) throw new EditError('edit.nameTaken', { name: name.trim() });
 }
 
 /**
@@ -170,7 +171,7 @@ export function renameModule(p: Project, m: ModuleRef, name: string): void {
 
 function port(p: Project, uuid: string): { module: ModuleRef; iface: InterfaceGroup } {
   const found = portIndex(p).get(uuid);
-  if (!found) throw new EditError(`Interface ${uuid} does not exist`);
+  if (!found) throw new EditError('edit.noInterface', { uuid });
   return found;
 }
 
@@ -186,10 +187,10 @@ export function compatiblePorts(a: string, b: string): boolean {
 /** Connect two interfaces. The link is always written on both sides. */
 export function link(p: Project, uuidA: string, uuidB: string): void {
   const a = port(p, uuidA), b = port(p, uuidB);
-  if (a.iface === b.iface) throw new EditError('An interface cannot be connected to itself');
+  if (a.iface === b.iface) throw new EditError('edit.linkSelf');
   // A controller's ETH ports are bridged by its on-board switch; vendor models record that as a link between them.
-  if (a.module.comp === b.module.comp && !(a.iface.type === 'ETH' && b.iface.type === 'ETH')) throw new EditError('Two interfaces of the same module cannot be connected');
-  if (!compatiblePorts(a.iface.type, b.iface.type)) throw new EditError(`${a.iface.type} cannot be connected to ${b.iface.type}`);
+  if (a.module.comp === b.module.comp && !(a.iface.type === 'ETH' && b.iface.type === 'ETH')) throw new EditError('edit.linkOwn');
+  if (!compatiblePorts(a.iface.type, b.iface.type)) throw new EditError('edit.linkType', { a: a.iface.type, b: b.iface.type });
   if (!a.iface.linked_interface_uuid.includes(uuidB)) a.iface.linked_interface_uuid.push(uuidB);
   if (!b.iface.linked_interface_uuid.includes(uuidA)) b.iface.linked_interface_uuid.push(uuidA);
   touch(p, 'comp');
@@ -231,7 +232,7 @@ export function addTemplate(p: Project, template: ModuleInfo, opts: AddOptions =
     for (const child of g.more_module_info) walk(child, g);
   };
   walk(group);
-  if (added.length === 0) throw new EditError('The template holds no module');
+  if (added.length === 0) throw new EditError('edit.emptyTemplate');
 
   const taken = new Set(modules(p).map((m) => nameOf(m.comp)));
   const unique = (base: string) => {
@@ -245,7 +246,7 @@ export function addTemplate(p: Project, template: ModuleInfo, opts: AddOptions =
   const renamed = new Map<string, string>();
   for (const { comp } of added) {
     const g = comp.general_attr;
-    if (!g?.module_name) throw new EditError('A template module has no name');
+    if (!g?.module_name) throw new EditError('edit.templateName');
     const name = unique(added.length === 1 && opts.name ? opts.name : nameOf(comp));
     renamed.set(nameOf(comp), name);
     setElementValue(g.module_name, name);
@@ -304,7 +305,7 @@ export function removeModule(p: Project, m: ModuleRef): Binding[] {
     }
   }
   const i = m.group.module_componets.indexOf(m.comp);
-  if (i < 0) throw new EditError(`${nameOf(m.comp)} is not part of this project`);
+  if (i < 0) throw new EditError('edit.notInProject', { module: nameOf(m.comp) });
   m.group.module_componets.splice(i, 1);
   if (m.parentGroup && m.group.module_componets.length === 0 && m.group.more_module_info.length === 0) {
     const gi = m.parentGroup.more_module_info.indexOf(m.group);

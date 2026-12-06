@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { findModule, instances, setAttr, vehicleSummary, type Scalar } from '@amr/core';
-import { typeLabel, useRuleTitle, useT } from '../i18n';
+import { typeLabel, useMessage, useRuleTitle, useT } from '../i18n';
 import { idOf, useStore } from '../store';
 import { InlineField } from './InlineField';
 
@@ -8,6 +8,7 @@ import { InlineField } from './InlineField';
 export function OverviewTab() {
   const t = useT();
   const rule = useRuleTitle();
+  const msg = useMessage();
   const { project, rev, report, edit, notify, select, setTab } = useStore();
   const data = useMemo(() => {
     if (!project) return null;
@@ -73,7 +74,7 @@ export function OverviewTab() {
                   return (
                     <li key={i} className={f.level}>
                       <b>{t(`chk.level.${f.level}`)}</b>
-                      <span className="msg"><span className="rtitle">{rule(f.rule)}</span> {f.message}</span>
+                      <span className="msg"><span className="rtitle">{rule(f.rule)}</span> {msg(f)}</span>
                       <span className="where">{m ? <button className="link" onClick={() => select(idOf(m), 'properties')}>{f.module}</button> : f.module}</span>
                     </li>
                   );

@@ -10,10 +10,15 @@ import {
   bindings, buses, get, getNum, ifaceValue, interfacesOf, links, mainTypeOf, modules, nameOf, portIndex, portLabel,
   poseOf, rows, subTypeOf, uuidOf, type ModuleRef, type Port,
 } from '../model/view';
+import { messageOf, say, type MessageCode, type MessageVars } from '../messages';
 
 export type Level = 'error' | 'warning' | 'info';
 export type Scope = 'file' | 'field' | 'topology' | 'vehicle';
-export interface Finding { rule: string; level: Level; scope: Scope; module?: string; path?: string; message: string }
+export interface Finding {
+  rule: string; level: Level; scope: Scope; module?: string; path?: string;
+  /** English text; `code` and `vars` let a UI render it in another language */
+  message: string; code: MessageCode; vars: MessageVars;
+}
 export interface Rule { id: string; level: Level; scope: Scope; title: string; check: (ctx: Ctx) => Omit<Finding, 'rule' | 'level' | 'scope'>[] }
 
 interface Ctx { p: Project; mods: ModuleRef[] }
@@ -33,11 +38,11 @@ export const RULES: Rule[] = [
   /* ───── file ───── */
   {
     id: 'file.integrity', level: 'warning', scope: 'file', title: 'Archive is consistent with ModelFileDesc.json',
-    check: ({ p }) => p.loadIssues.map((message) => ({ message })),
+    check: ({ p }) => p.loadMessages.map((m) => say(m.code, m.vars)),
   },
   {
     id: 'file.empty', level: 'info', scope: 'file', title: 'Model contains modules',
-    check: ({ mods }) => (mods.length ? [] : [{ message: 'The component description is empty (template file)' }]),
+    check: ({ mods }) => (mods.length ? [] : [say('file.empty')]),
   },
 
   /* ───── field ───── */
@@ -53,7 +58,7 @@ export const RULES: Rule[] = [
           if (r.section === 'interface' && !live.has(r.group)) continue; // unconnected ports carry template defaults
           if (r.value < r.min || r.value > r.max) {
             const where = r.section === 'interface' ? `${r.group}: ` : '';
-            out.push({ module: nameOf(m.comp), path: r.path, message: `${where}${r.desc || r.key} = ${r.value} is outside ${r.min} … ${r.max}` });
+            out.push({ module: nameOf(m.comp), path: r.path, ...say('field.range', { where, label: r.desc || r.key, value: String(r.value), min: r.min!, max: r.max! }) });
           }
         }
       }
@@ -65,7 +70,7 @@ export const RULES: Rule[] = [
     check: ({ mods }) => {
       const out: Out = [];
       for (const m of mods) for (const r of rows(m.comp)) {
-        if (r.required && r.value === '' && r.type !== 'bool') out.push({ module: nameOf(m.comp), path: r.path, message: `${r.desc || r.key} is required but empty` });
+        if (r.required && r.value === '' && r.type !== 'bool') out.push({ module: nameOf(m.comp), path: r.path, ...say('field.required', { label: r.desc || r.key }) });
       }
       return out;
     },
@@ -76,7 +81,7 @@ export const RULES: Rule[] = [
       const out: Out = [];
       for (const m of mods) for (const r of rows(m.comp)) {
         if (r.type !== 'combo' || !r.options?.length || r.key === 'parentNodeUuid') continue;
-        if (!r.options.some((o) => o.key === r.value)) out.push({ module: nameOf(m.comp), path: r.path, message: `${r.desc || r.key} = "${r.value}" is not among its options` });
+        if (!r.options.some((o) => o.key === r.value)) out.push({ module: nameOf(m.comp), path: r.path, ...say('field.option', { label: r.desc || r.key, value: String(r.value) }) });
       }
       return out;
     },
@@ -85,7 +90,7 @@ export const RULES: Rule[] = [
     id: 'field.identity', level: 'info', scope: 'field', title: 'Vendor and model are recorded',
     check: ({ mods }) => mods
       .filter((m) => !get(m.comp, 'general/vender_name') && !get(m.comp, 'general/module_dsc_type') && !/chassis|wheel|carrier/i.test(subTypeOf(m.comp)))
-      .map((m) => ({ module: nameOf(m.comp), path: 'general/vender_name', message: 'Vendor and model are both empty' })),
+      .map((m) => ({ module: nameOf(m.comp), path: 'general/vender_name', ...say('field.identity') })),
   },
 
   /* ───── topology ───── */
@@ -96,7 +101,7 @@ export const RULES: Rule[] = [
       for (const [label, f] of [['name', nameOf], ['UUID', uuidOf]] as const) {
         const seen = new Map<string, number>();
         for (const m of mods) seen.set(f(m.comp), (seen.get(f(m.comp)) ?? 0) + 1);
-        for (const [v, n] of seen) if (n > 1 && v) out.push({ module: label === 'name' ? v : undefined, message: `${n} modules share the ${label} "${v}"` });
+        for (const [v, n] of seen) if (n > 1 && v) out.push({ module: label === 'name' ? v : undefined, ...say(label === 'name' ? 'module.uniqueName' : 'module.uniqueUuid', { n, value: v }) });
       }
       return out;
     },
@@ -106,14 +111,14 @@ export const RULES: Rule[] = [
     // through struct/parentNodeUuid instead.
     id: 'tree.flat', level: 'error', scope: 'topology', title: 'Module groups are not nested',
     check: ({ p }) => p.comp.more_module_info.filter((g) => g.more_module_info.length > 0)
-      .map((g) => ({ module: g.module_group_name, message: `Module group "${g.module_group_name}" contains ${g.more_module_info.length} nested group(s); the vendor client expects a flat list` })),
+      .map((g) => ({ module: g.module_group_name, ...say('tree.flat', { group: g.module_group_name, n: g.more_module_info.length }) })),
   },
   {
     // The parent reference is a COMBOX whose type_key holds the parent's UUID (as in every vendor model).
     id: 'struct.parentType', level: 'error', scope: 'field', title: 'Parent reference is stored as a selection',
     check: ({ mods }) => mods.flatMap((m) => (m.comp.struct_param?.extend_params ?? [])
       .filter((e) => e.key === 'parentNodeUuid' && e.type !== DataType.COMBOX)
-      .map(() => ({ module: nameOf(m.comp), path: 'struct/parentNodeUuid', message: 'parentNodeUuid must be a COMBOX holding the parent UUID in type_key' }))),
+      .map(() => ({ module: nameOf(m.comp), path: 'struct/parentNodeUuid', ...say('struct.parentType') }))),
   },
   {
     // DATA_FIXED_E component parameters name another module (a wheel's relateMotor, a steer wheel's relatedEncode).
@@ -125,10 +130,10 @@ export const RULES: Rule[] = [
         const v = r.el.string_fix;
         if (!v || v === 'FIXED_RELATED_NONE') return [];
         const target = byName.get(v);
-        if (!target) return [{ module: nameOf(m.comp), path: r.path, message: `${r.key} refers to "${v}", which is not a module of this model` }];
+        if (!target) return [{ module: nameOf(m.comp), path: r.path, ...say('module.reference.missing', { param: r.key, target: v }) }];
         const kind = `${mainTypeOf(target.comp)}/${subTypeOf(target.comp)}`;
         if (r.el.fixed_source.length && !r.el.fixed_source.includes(kind)) {
-          return [{ module: nameOf(m.comp), path: r.path, message: `${r.key} refers to "${v}" (${kind}); it accepts ${r.el.fixed_source.join(', ')}` }];
+          return [{ module: nameOf(m.comp), path: r.path, ...say('module.reference.type', { param: r.key, target: v, kind, accepts: r.el.fixed_source.join(', ') }) }];
         }
         return [];
       }));
@@ -139,7 +144,7 @@ export const RULES: Rule[] = [
     check: ({ mods }) => {
       const ids = new Set(mods.map((m) => uuidOf(m.comp)));
       return mods.filter((m) => poseOf(m.comp).parentUuid && !ids.has(poseOf(m.comp).parentUuid))
-        .map((m) => ({ module: nameOf(m.comp), path: 'struct/parentNodeUuid', message: 'The parent module no longer exists' }));
+        .map((m) => ({ module: nameOf(m.comp), path: 'struct/parentNodeUuid', ...say('module.parent') }));
     },
   },
   {
@@ -155,8 +160,8 @@ export const RULES: Rule[] = [
           if (u === iface.interface_uuid) self = true;
           else if (idx.get(u)?.module.comp === m.comp) own.push(idx.get(u)!.iface.key);
         }
-        if (self) out.push({ module: nameOf(m.comp), path: `if/${iface.key}`, message: `${iface.key} is linked to itself` });
-        if (own.length) out.push({ module: nameOf(m.comp), path: `if/${iface.key}`, message: `${iface.key} is linked to the module's own ${own.join(', ')}` });
+        if (self) out.push({ module: nameOf(m.comp), path: `if/${iface.key}`, ...say('link.self', { port: iface.key }) });
+        if (own.length) out.push({ module: nameOf(m.comp), path: `if/${iface.key}`, ...say('link.own', { port: iface.key, ports: own.join(', ') }) });
       }
       return out;
     },
@@ -168,7 +173,7 @@ export const RULES: Rule[] = [
       const out: Out = [];
       for (const m of mods) for (const iface of interfacesOf(m.comp)) {
         const missing = iface.linked_interface_uuid.filter((u) => !idx.has(u)).length;
-        if (missing) out.push({ module: nameOf(m.comp), path: `if/${iface.key}`, message: `${iface.key} links to ${missing} port(s) that do not exist` });
+        if (missing) out.push({ module: nameOf(m.comp), path: `if/${iface.key}`, ...say('link.dangling', { port: iface.key, n: missing }) });
       }
       return out;
     },
@@ -178,7 +183,7 @@ export const RULES: Rule[] = [
     check: ({ mods }) => {
       const out: Out = [];
       for (const m of mods) for (const iface of interfacesOf(m.comp)) {
-        if (new Set(iface.linked_interface_uuid).size !== iface.linked_interface_uuid.length) out.push({ module: nameOf(m.comp), path: `if/${iface.key}`, message: `${iface.key} lists the same link more than once` });
+        if (new Set(iface.linked_interface_uuid).size !== iface.linked_interface_uuid.length) out.push({ module: nameOf(m.comp), path: `if/${iface.key}`, ...say('link.duplicate', { port: iface.key }) });
       }
       return out;
     },
@@ -186,13 +191,13 @@ export const RULES: Rule[] = [
   {
     id: 'link.reciprocal', level: 'warning', scope: 'topology', title: 'Links are recorded on both ends',
     check: ({ p }) => links(p).filter((l) => !l.reciprocal)
-      .map((l) => ({ module: nameOf(l.a.module.comp), path: `if/${l.a.iface.key}`, message: `${portLabel(l.a)} ↔ ${portLabel(l.b)} is recorded on one end only` })),
+      .map((l) => ({ module: nameOf(l.a.module.comp), path: `if/${l.a.iface.key}`, ...say('link.reciprocal', { a: portLabel(l.a), b: portLabel(l.b) }) })),
   },
   {
     id: 'link.type', level: 'error', scope: 'topology', title: 'Linked ports are compatible',
     check: ({ p }) => {
       return links(p).filter((l) => l.a.module.comp !== l.b.module.comp && !compatiblePorts(l.a.iface.type, l.b.iface.type) && !(l.a.iface.type === l.b.iface.type && /^(DI|DO|PI|PO|AI|AO)$/.test(l.a.iface.type) && false))
-        .map((l) => ({ module: nameOf(l.a.module.comp), path: `if/${l.a.iface.key}`, message: `${portLabel(l.a)} (${l.a.iface.type}) is linked to ${portLabel(l.b)} (${l.b.iface.type})` }));
+        .map((l) => ({ module: nameOf(l.a.module.comp), path: `if/${l.a.iface.key}`, ...say('link.type', { a: portLabel(l.a), typeA: l.a.iface.type, b: portLabel(l.b), typeB: l.b.iface.type }) }));
     },
   },
   {
@@ -208,7 +213,7 @@ export const RULES: Rule[] = [
           byId.set(Number(id), [...(byId.get(Number(id)) ?? []), pt]);
         }
         for (const [id, ports] of byId) if (ports.length > 1) {
-          out.push({ module: nameOf(ports[0].module.comp), path: `if/${ports[0].iface.key}/param/nodeId`, message: `Node ID ${id} is used by ${ports.map(portLabel).join(' and ')} on the same CANopen bus` });
+          out.push({ module: nameOf(ports[0].module.comp), path: `if/${ports[0].iface.key}/param/nodeId`, ...say('can.nodeId', { id, ports: ports.map(portLabel).join(', ') }) });
         }
       }
       return out;
@@ -221,7 +226,7 @@ export const RULES: Rule[] = [
       for (const bus of buses(p).filter((b) => b.type === 'CAN')) {
         const withR = bus.ports.filter((pt) => /HAVE/i.test(String(ifaceValue(pt.iface, 'resistor') ?? '')) && !/NO|NONE|WITHOUT/i.test(String(ifaceValue(pt.iface, 'resistor'))));
         if (bus.ports.length >= 3 && withR.length > 2) {
-          out.push({ module: nameOf(bus.ports[0].module.comp), path: `if/${bus.ports[0].iface.key}/param/resistor`, message: `${withR.length} of ${bus.ports.length} nodes have a terminator (${withR.map(portLabel).join(', ')}); only the two bus ends should` });
+          out.push({ module: nameOf(bus.ports[0].module.comp), path: `if/${bus.ports[0].iface.key}/param/resistor`, ...say('can.terminator', { n: withR.length, total: bus.ports.length, ports: withR.map(portLabel).join(', ') }) });
         }
       }
       return out;
@@ -238,7 +243,7 @@ export const RULES: Rule[] = [
         const sa = String(a).split('&'), sb = String(b).split('&');
         if (sa.every((x) => sb.includes(x)) || sb.every((x) => sa.includes(x))) continue;
         {
-          out.push({ module: nameOf(l.a.module.comp), path: `if/${l.a.iface.key}/param/${key}`, message: `${key} differs: ${portLabel(l.a)} = ${a}, ${portLabel(l.b)} = ${b}` });
+          out.push({ module: nameOf(l.a.module.comp), path: `if/${l.a.iface.key}/param/${key}`, ...say('bus.settings', { key, a: portLabel(l.a), va: String(a), b: portLabel(l.b), vb: String(b) }) });
         }
       }
       return out;
@@ -253,7 +258,7 @@ export const RULES: Rule[] = [
         if (ip) byIp.set(ip, [...(byIp.get(ip) ?? []), pt]);
       }
       return [...byIp].filter(([, ports]) => new Set(ports.map((x) => x.module.comp)).size > 1)
-        .map(([ip, ports]) => ({ module: nameOf(ports[0].module.comp), path: `if/${ports[0].iface.key}/param/ip`, message: `IP ${ip} is used by ${ports.map(portLabel).join(' and ')}` }));
+        .map(([ip, ports]) => ({ module: nameOf(ports[0].module.comp), path: `if/${ports[0].iface.key}/param/ip`, ...say('net.ip', { ip, ports: ports.map(portLabel).join(', ') }) }));
     },
   },
   {
@@ -263,7 +268,7 @@ export const RULES: Rule[] = [
       for (const pt of portIndex(p).values()) {
         if (pt.iface.type !== 'ETH' || mainTypeOf(pt.module.comp) !== 'mainCPU') continue;
         const peers = pt.iface.linked_interface_uuid.filter((u) => u !== pt.iface.interface_uuid);
-        if (peers.length && ifaceValue(pt.iface, 'ip') === '') out.push({ module: nameOf(pt.module.comp), path: `if/${pt.iface.key}/param/ip`, message: `${portLabel(pt)} has devices attached but no IP address` });
+        if (peers.length && ifaceValue(pt.iface, 'ip') === '') out.push({ module: nameOf(pt.module.comp), path: `if/${pt.iface.key}/param/ip`, ...say('net.controllerIp', { port: portLabel(pt) }) });
       }
       return out;
     },
@@ -271,15 +276,15 @@ export const RULES: Rule[] = [
   /* ───── vehicle ───── */
   {
     id: 'vehicle.controller', level: 'error', scope: 'vehicle', title: 'Vehicle has a main controller',
-    check: ({ mods }) => (mods.length && !mods.some((m) => mainTypeOf(m.comp) === 'mainCPU') ? [{ message: 'No main controller in the model' }] : []),
+    check: ({ mods }) => (mods.length && !mods.some((m) => mainTypeOf(m.comp) === 'mainCPU') ? [say('vehicle.controller')] : []),
   },
   {
     id: 'vehicle.battery', level: 'warning', scope: 'vehicle', title: 'Vehicle has a battery',
-    check: ({ mods }) => (mods.length && !mods.some((m) => mainTypeOf(m.comp) === 'battery') ? [{ message: 'No battery in the model' }] : []),
+    check: ({ mods }) => (mods.length && !mods.some((m) => mainTypeOf(m.comp) === 'battery') ? [say('vehicle.battery')] : []),
   },
   {
     id: 'vehicle.estop', level: 'warning', scope: 'vehicle', title: 'An emergency stop is bound to the safety function',
-    check: ({ p, mods }) => (mods.length && !bindings(p).some((b) => /emc|emerg|estop/i.test(b.key) && b.module && b.module !== 'NONE') ? [{ message: 'No emergency-stop button is bound in the safety function' }] : []),
+    check: ({ p, mods }) => (mods.length && !bindings(p).some((b) => /emc|emerg|estop/i.test(b.key) && b.module && b.module !== 'NONE') ? [say('vehicle.estop')] : []),
   },
   {
     id: 'func.binding', level: 'error', scope: 'vehicle', title: 'Function bindings point at existing modules',
@@ -287,7 +292,7 @@ export const RULES: Rule[] = [
       if (!mods.length) return [];
       const names = new Set(mods.map((m) => nameOf(m.comp)));
       return bindings(p).filter((b) => b.module && b.module !== 'NONE' && !names.has(b.module))
-        .map((b) => ({ path: `${b.func}/${b.child}/${b.key}`, message: `${b.childDesc || b.child}: "${b.key}" refers to "${b.module}", which is not in the model` }));
+        .map((b) => ({ path: `${b.func}/${b.child}/${b.key}`, ...say('func.binding', { child: b.childDesc || b.child, key: b.key, module: b.module }) }));
     },
   },
   {
@@ -297,7 +302,7 @@ export const RULES: Rule[] = [
       const out: Out = [];
       for (const b of bindings(p)) {
         const err = checkReference(p, b.el.fixedSource, b.module);
-        if (err && !/is not a module/.test(err)) out.push({ module: b.module, path: `${b.func}/${b.child}/${b.key}`, message: `${b.childDesc || b.child}: ${err}` });
+        if (err && err.code !== 'fn.refMissing') out.push({ module: b.module, path: `${b.func}/${b.child}/${b.key}`, ...say('func.slotType', { child: b.childDesc || b.child, detail: err }) });
       }
       return out;
     },
@@ -312,7 +317,7 @@ export const RULES: Rule[] = [
       for (const m of mods) {
         if (mainTypeOf(m.comp) !== 'driver' || m.comp.bool_disable) continue;
         const busPorts = interfacesOf(m.comp).filter((i) => ['CAN', 'RS485', 'RS422', 'ETH'].includes(i.type));
-        if (busPorts.length && !onControllerBus.has(m.comp)) out.push({ module: nameOf(m.comp), message: `Not connected to the main controller over ${[...new Set(busPorts.map((i) => i.type))].join(' / ')}` });
+        if (busPorts.length && !onControllerBus.has(m.comp)) out.push({ module: nameOf(m.comp), ...say('drive.reachable', { types: [...new Set(busPorts.map((i) => i.type))].join(' / ') }) });
       }
       return out;
     },
@@ -328,7 +333,7 @@ export const RULES: Rule[] = [
         // a motor has power and encoder ports and nothing to talk on a bus with
         if (!line.length || interfacesOf(m.comp).some((i) => ['CAN', 'RS485', 'ETH'].includes(i.type))) continue;
         const missing = [...line, ...enc].filter((i) => i.linked_interface_uuid.length === 0).map((i) => i.key);
-        if (missing.length) out.push({ module: nameOf(m.comp), path: `if/${missing[0]}`, message: `${missing.join(', ')} not connected to a driver` });
+        if (missing.length) out.push({ module: nameOf(m.comp), path: `if/${missing[0]}`, ...say('motor.linked', { ports: missing.join(', ') }) });
       }
       return out;
     },
@@ -339,7 +344,7 @@ export const RULES: Rule[] = [
       if (!mods.length) return [];
       const byFunc = new Map<string, boolean>();
       for (const i of instances(p)) byFunc.set(i.func, (byFunc.get(i.func) ?? false) || !i.empty);
-      return [...byFunc].filter(([, any]) => !any).map(([f]) => ({ path: f, message: `${f} has no configured instance` }));
+      return [...byFunc].filter(([, any]) => !any).map(([f]) => ({ path: f, ...say('func.configured', { func: f }) }));
     },
   },
   {
@@ -347,7 +352,7 @@ export const RULES: Rule[] = [
     check: ({ mods }) => mods
       .filter((m) => mainTypeOf(m.comp) === 'sensor' && !m.comp.bool_disable && interfacesOf(m.comp).some((i) => i.type === 'ETH' && i.linked_interface_uuid.length))
       .filter((m) => !poseOf(m.comp).hasPose || (poseOf(m.comp).x === 0 && poseOf(m.comp).y === 0 && poseOf(m.comp).z === 0))
-      .map((m) => ({ module: nameOf(m.comp), path: 'struct/locCoordX', message: 'Mounting position is not set (0, 0, 0)' })),
+      .map((m) => ({ module: nameOf(m.comp), path: 'struct/locCoordX', ...say('sensor.pose') })),
   },
   {
     id: 'chassis.rotateDiameter', level: 'info', scope: 'vehicle', title: 'Rotation diameter covers the footprint',
@@ -357,7 +362,7 @@ export const RULES: Rule[] = [
         const n = (k: string) => numAt(m, new RegExp(`/${k}\\s*\\(Idle\\)$`)) ?? 0;
         const diag = 2 * Math.hypot(Math.max(n('headOffset'), n('tailOffset')), Math.max(n('leftOffset'), n('rightOffset')));
         const row = rows(m.comp).find((r) => r.key === 'rotateDiameter');
-        if (row && diag > 0 && Number(row.value) < diag - 1) out.push({ module: nameOf(m.comp), path: row.path, message: `Rotation diameter ${row.value} mm is smaller than the footprint diagonal ${fmt(diag)} mm` });
+        if (row && diag > 0 && Number(row.value) < diag - 1) out.push({ module: nameOf(m.comp), path: row.path, ...say('chassis.rotateDiameter', { value: String(row.value), diag: fmt(diag) }) });
       }
       return out;
     },
@@ -378,7 +383,7 @@ export const RULES: Rule[] = [
         if (!rpm || !gear || !radius) continue;
         const v = (rpm / gear / 60) * 2 * Math.PI * radius;
         if (v < Number(vmaxRow.value) * 0.98) {
-          out.push({ module: nameOf(chassis.comp), path: vmaxRow.path, message: `Max speed ${vmaxRow.value} mm/s is not reachable: ${nameOf(motor.comp)} at ${rpm} rpm through ${gear}:1 on a ${radius} mm wheel gives ${fmt(v)} mm/s` });
+          out.push({ module: nameOf(chassis.comp), path: vmaxRow.path, ...say('chassis.speed', { vmax: String(vmaxRow.value), motor: nameOf(motor.comp), rpm, gear, radius, v: fmt(v) }) });
           break;
         }
       }
@@ -394,7 +399,7 @@ export const RULES: Rule[] = [
         const r = Math.hypot(ps.x, ps.y);
         if (r < 50) continue;
         const dot = (Math.cos(deg(ps.yaw)) * ps.x + Math.sin(deg(ps.yaw)) * ps.y) / r;
-        if (dot < -0.2) out.push({ module: nameOf(m.comp), path: 'struct/locCoordYAW', message: `Mounted at (${fmt(ps.x)}, ${fmt(ps.y)}) but yaw ${ps.yaw}° points across the vehicle body` });
+        if (dot < -0.2) out.push({ module: nameOf(m.comp), path: 'struct/locCoordYAW', ...say('lidar.heading', { x: fmt(ps.x), y: fmt(ps.y), yaw: ps.yaw }) });
       }
       return out;
     },
@@ -413,20 +418,20 @@ export const RULES: Rule[] = [
         if (rel < -180) rel += 360;
         return rel >= s && rel <= e;
       };
-      return lasers.some(covers) ? [] : [{ module: nameOf(lasers[0].comp), path: 'struct/locCoordYAW', message: `No obstacle-avoidance laser sees straight ahead (bound: ${lasers.map((m) => nameOf(m.comp)).join(', ')})` }];
+      return lasers.some(covers) ? [] : [{ module: nameOf(lasers[0].comp), path: 'struct/locCoordYAW', ...say('lidar.forward', { lasers: lasers.map((m) => nameOf(m.comp)).join(', ') }) }];
     },
   },
   {
     id: 'motor.rating', level: 'info', scope: 'vehicle', title: 'Motor ratings are filled in',
     check: ({ mods }) => mods.filter(isMotor).filter((m) => ['torque', 'ratedCurr'].some((k) => numAt(m, new RegExp(`/${k}$`)) === 0))
-      .map((m) => ({ module: nameOf(m.comp), path: 'private/motorAttr', message: 'Rated torque or current is 0' })),
+      .map((m) => ({ module: nameOf(m.comp), path: 'private/motorAttr', ...say('motor.rating') })),
   },
   {
     id: 'battery.rating', level: 'info', scope: 'vehicle', title: 'Battery ratings are filled in',
     check: ({ mods }) => mods.filter((m) => mainTypeOf(m.comp) === 'battery').filter((m) => {
       const rs = rows(m.comp).filter((r) => /rated(Voltage|Capacity)/i.test(r.key));
       return rs.length > 0 && rs.every((r) => Number(r.value) === 0);
-    }).map((m) => ({ module: nameOf(m.comp), path: 'private/batteryAttr', message: 'Rated voltage and capacity are 0' })),
+    }).map((m) => ({ module: nameOf(m.comp), path: 'private/batteryAttr', ...say('battery.rating') })),
   },
 ];
 
@@ -440,7 +445,7 @@ export function validate(p: Project, rules: Rule[] = RULES): Report {
     try {
       found = r.check(ctx);
     } catch (err) {
-      found = [{ message: `Rule could not be evaluated: ${(err as Error).message}` }];
+      found = [say('rule.failed', { detail: messageOf(err) })];
     }
     for (const f of found) findings.push({ rule: r.id, level: r.level, scope: r.scope, ...f });
   }

@@ -57,7 +57,7 @@ describe('functions from the capability library', () => {
     expect(bindings(p).filter((b) => b.module === 'laser-Front').length).toBe(2);
     // module type is checked against the slot
     applyOps(p, [{ op: 'add', template: 'mq-q3::gyro' }], cat);
-    expect(() => setFunctionParam(p, k2, 'relatedSafetyLaser', 'gyro')).toThrow(/accepts sensor\/laser or sensor\/3DLaser/);
+    expect(() => setFunctionParam(p, k2, 'relatedSafetyLaser', 'gyro')).toThrow(/accepts sensor\/laser, sensor\/3DLaser/);
     expect(() => addFunction(p, 'safetyAbility/safetySensor', 'NOPE')).toThrow(EditError);
     removeFunction(p, k1);
     removeFunction(p, k2);

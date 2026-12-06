@@ -6,6 +6,7 @@
  * code generation protobufjs relies on, and the server has no need to look inside.
  */
 import { readContainer, CmodelError } from '@amr/core/container';
+import { english } from '@amr/core/messages';
 
 export interface KV {
   get(key: string, type: 'arrayBuffer'): Promise<ArrayBuffer | null>;
@@ -24,7 +25,7 @@ export interface Env {
 /** Called after a project is stored, so other parts of the Worker can follow (the MCP workspace). */
 export type OnSaved = (name: string, bytes: Uint8Array) => Promise<void>;
 
-export const VERSION = '5.3.0';
+export const VERSION = '5.4.0';
 const PREFIX = 'cmodel:';
 const MAX_BYTES = 20 * 1024 * 1024;
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._()\-]{0,79}$/u;
@@ -78,7 +79,7 @@ export async function handleApi(request: Request, env: Env, onSaved?: OnSaved): 
       if (data.byteLength > MAX_BYTES) return fail(413, 'too_large', `A project may be at most ${MAX_BYTES / 1024 / 1024} MB`);
       try {
         const { issues } = readContainer(new Uint8Array(data));
-        if (issues.length) return fail(422, 'not_a_cmodel', issues[0]);
+        if (issues.length) return fail(422, 'not_a_cmodel', english(issues[0]));
       } catch (err) {
         if (err instanceof CmodelError) return fail(422, 'not_a_cmodel', err.message);
         throw err;

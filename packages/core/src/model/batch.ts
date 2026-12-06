@@ -7,6 +7,7 @@ import type { Catalog } from '../catalog/index';
 import { addFunction, removeFunction, setFunctionParam } from '../functions/index';
 import { addTemplate, assertNameFree, EditError, link, setShape, removeModule, renameModule, setAttr, setDisabled, unlink } from './edit';
 import { findModule, interfacesOf, nameOf, poseOf, uuidOf, type ModuleRef, type Scalar } from './view';
+import { messageOf, type Message } from '../messages';
 
 export type Source = 'spec' | 'assumed' | 'derived' | 'template' | 'edit';
 
@@ -33,29 +34,29 @@ const POSE: Record<string, string> = { x: 'locCoordX', y: 'locCoordY', z: 'locCo
 
 function mod(p: Project, name: string): ModuleRef {
   const m = findModule(p, name);
-  if (!m) throw new EditError(`No module "${name}"`);
+  if (!m) throw new EditError('edit.noModule', { name });
   return m;
 }
 
 /** "module.port" → interface UUID. Module names may contain dots, so the port is after the last one. */
 export function portUuid(p: Project, ref: string): string {
   const i = ref.lastIndexOf('.');
-  if (i <= 0) throw new EditError(`"${ref}" is not module.port`);
+  if (i <= 0) throw new EditError('edit.notPort', { ref });
   const m = mod(p, ref.slice(0, i));
   const port = ref.slice(i + 1);
   const iface = interfacesOf(m.comp).find((f) => f.key === port);
-  if (!iface) throw new EditError(`${ref.slice(0, i)} has no port "${port}" (ports: ${interfacesOf(m.comp).map((f) => f.key).join(', ')})`);
+  if (!iface) throw new EditError('edit.noPort', { module: ref.slice(0, i), port, ports: interfacesOf(m.comp).map((f) => f.key).join(', ') });
   return iface.interface_uuid;
 }
 
 function applyOne(p: Project, op: Op, catalog: Catalog | undefined, r: BatchResult): void {
   switch (op.op) {
     case 'add': {
-      if (!catalog) throw new EditError('No catalog available');
+      if (!catalog) throw new EditError('edit.noCatalog');
       const added = addTemplate(p, catalog.template(op.template), { name: op.name, group: op.group ? { name: op.group, sys: op.sys } : undefined });
       for (const [from, to] of Object.entries(op.names ?? {})) {
         const m = added.find((a) => nameOf(a.comp) === from);
-        if (!m) throw new EditError(`Template ${op.template} has no module "${from}" to rename (it has ${added.map((a) => nameOf(a.comp)).join(', ')})`);
+        if (!m) throw new EditError('edit.templateRename', { template: op.template, from, names: added.map((a) => nameOf(a.comp)).join(', ') });
         renameModule(p, m, to);
       }
       r.added.push(...added.map((a) => nameOf(a.comp)));
@@ -129,13 +130,16 @@ function applyOne(p: Project, op: Op, catalog: Catalog | undefined, r: BatchResu
       removeFunction(p, op.id);
       return;
     default:
-      throw new EditError(`Unknown operation ${JSON.stringify((op as { op?: string }).op)}`);
+      throw new EditError('edit.unknownOp', { op: JSON.stringify((op as { op?: string }).op) });
   }
 }
 
 export class BatchError extends EditError {
-  constructor(readonly index: number, readonly op: Op, message: string) {
-    super(`operation ${index + 1} (${op.op}): ${message}`);
+  /** what went wrong in the failing operation (without the "operation N" prefix) */
+  readonly cause: Message;
+  constructor(readonly index: number, readonly op: Op, cause: Message) {
+    super('edit.batch', { n: index + 1, op: String(op.op), detail: cause });
+    this.cause = cause;
   }
 }
 
@@ -151,7 +155,7 @@ export function applyOps(p: Project, ops: Op[], catalog?: Catalog): BatchResult 
     } catch (err) {
       restore(p, before);
       p.dirty = dirtyBefore.size ? new Set([...dirtyBefore, 'comp', 'func']) : new Set(['comp', 'func']);
-      throw new BatchError(i, op, (err as Error).message);
+      throw new BatchError(i, op, messageOf(err));
     }
   }
   return r;
