@@ -135,6 +135,11 @@ export const RULES: Rule[] = [
         if (r.el.fixed_source.length && !r.el.fixed_source.includes(kind)) {
           return [{ module: nameOf(m.comp), path: r.path, ...say('module.reference.type', { param: r.key, target: v, kind, accepts: r.el.fixed_source.join(', ') }) }];
         }
+        // an enabled module that depends on a disabled one: the firmware creates it but it cannot work
+        // (robot 10003: lifter -> servoDriver motor-lift, disabled; the lift never initialised)
+        if (!m.comp.bool_disable && target.comp.bool_disable) {
+          return [{ module: nameOf(m.comp), path: r.path, ...say('module.reference.disabled', { param: r.key, target: v }) }];
+        }
         return [];
       }));
     },

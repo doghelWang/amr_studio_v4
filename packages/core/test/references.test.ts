@@ -91,6 +91,23 @@ describe('module references', () => {
   });
 });
 
+describe('a reference to a disabled module', () => {
+  // robot 10003: lifter (enabled) -> servoDriver motor-lift (disabled); the lift never initialised and the HMI showed a lifter fault
+  it('is an error on the enabled module that depends on it', () => {
+    const p = open('mq-q3');
+    findModule(p, 'motor_L')!.comp.bool_disable = true;
+    const f = refs(p);
+    expect(f.map((x) => [x.module, x.code])).toEqual([['diffWheel_left', 'module.reference.disabled']]);
+  });
+
+  it('is fine when the referring module is disabled too', () => {
+    const p = open('mq-q3');
+    findModule(p, 'motor_L')!.comp.bool_disable = true;
+    findModule(p, 'diffWheel_left')!.comp.bool_disable = true;
+    expect(refs(p)).toEqual([]);
+  });
+});
+
 describe('function bindings use FuncDesc\'s own attribute-type enum', () => {
   // In FuncDesc FIXED_E is 11 and 12 is DATA_COMBOX_E (CompDesc numbers them differently). A real robot model
   // (an actor's limit-IO trigger type, value CTL_EDGE_RISING) was reported as a dangling module reference.

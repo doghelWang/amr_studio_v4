@@ -19,6 +19,7 @@ export const MESSAGES = {
   'struct.parentType': 'parentNodeUuid must be a COMBOX holding the parent UUID in type_key',
   'module.reference.missing': '{param} refers to "{target}", which is not a module of this model',
   'module.reference.type': '{param} refers to "{target}" ({kind}); it accepts {accepts}',
+  'module.reference.disabled': '{param} refers to "{target}", which is disabled, while this module is enabled',
   'module.parent': 'The parent module no longer exists',
   'link.self': '{port} is linked to itself',
   'link.own': "{port} is linked to the module's own {ports}",

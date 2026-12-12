@@ -18,6 +18,7 @@ export const MSG_ZH: Record<MessageCode, string> = {
   'struct.parentType': 'parentNodeUuid 必须是 COMBOX，并在 type_key 中保存父模块 UUID',
   'module.reference.missing': '{param} 引用了“{target}”，但模型中没有该模块',
   'module.reference.type': '{param} 引用了“{target}”（{kind}）；可接受的类型为 {accepts}',
+  'module.reference.disabled': '{param} 引用了“{target}”，但该模块已禁用，而本模块仍启用',
   'module.parent': '父模块已不存在',
   'link.self': '{port} 连接到了自身',
   'link.own': '{port} 连接到了本模块的 {ports}',
