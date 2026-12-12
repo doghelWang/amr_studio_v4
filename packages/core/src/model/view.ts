@@ -4,7 +4,7 @@
  */
 import type { Project } from '../codec/cmodel';
 import {
-  DataType, DataTypeName,
+  DataType, DataTypeName, FuncAttrType,
   type BaseElement, type Component, type FuncArrayAttr, type FuncAttribute, type FuncComboAttr,
   type InterfaceGroup, type ModuleInfo,
 } from '../proto/index';
@@ -253,7 +253,7 @@ export interface Binding {
   func: string; child: string; childDesc: string; attrKey: string; groupName: string;
   key: string; module: string; el: FuncAttribute;
 }
-/** References from functions to modules (FIXED_E attributes holding a module name). */
+/** References from functions to modules: FuncDesc FIXED_E attributes, whose value is a module name (a DATA_COMBOX_E choice is not one). */
 export function bindings(p: Project): Binding[] {
   const out: Binding[] = [];
   for (const fn of p.func.function ?? []) {
@@ -261,7 +261,7 @@ export function bindings(p: Project): Binding[] {
       for (const a of ch.attr ?? []) {
         const arr = (g: FuncArrayAttr | undefined) => {
           for (const el of g?.attr_params ?? []) {
-            if (own(el, 'string_fix') || el.type === DataType.FIXED_E) {
+            if (el.type === FuncAttrType.FIXED_E || (own(el, 'string_fix') && el.type !== FuncAttrType.DATA_COMBOX_E)) {
               out.push({ func: fn.type, child: ch.type, childDesc: ch.desc, attrKey: a.key, groupName: g!.group_name || g!.group_key, key: el.key, module: String(valueOf(el)), el });
             }
           }

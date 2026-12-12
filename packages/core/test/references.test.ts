@@ -1,7 +1,7 @@
 // Module references (DATA_FIXED_E): rename follows them, module.reference checks them.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { addTemplate, findModule, loadCatalog, modules, nameOf, openCmodel, renameModule, rows, validate, type Project } from '../src/index';
+import { addTemplate, bindings, findModule, FuncAttrType, loadCatalog, modules, nameOf, openCmodel, renameModule, rows, validate, type Project } from '../src/index';
 
 const open = (f: string): Project => openCmodel(new Uint8Array(readFileSync(`fixtures/${f}.cmodel`)), f);
 const refs = (p: Project) => validate(p).findings.filter((f) => f.rule === 'module.reference');
@@ -88,5 +88,45 @@ describe('module references', () => {
     const added = addTemplate(p, catalog.template(id));
     const flagged = refs(p).filter((f) => added.some((m) => nameOf(m.comp) === f.module));
     expect(flagged.length).toBe(2); // the catalog wheel set names motors it does not contain
+  });
+});
+
+describe('function bindings use FuncDesc\'s own attribute-type enum', () => {
+  // In FuncDesc FIXED_E is 11 and 12 is DATA_COMBOX_E (CompDesc numbers them differently). A real robot model
+  // (an actor's limit-IO trigger type, value CTL_EDGE_RISING) was reported as a dangling module reference.
+  it('a DATA_COMBOX_E choice in a function is not a module reference', () => {
+    const p = open('mq-q3-actuator');
+    // the parameter group that holds the first real module reference
+    const first = bindings(p)[0];
+    const groups: { attr_params: unknown[] }[] = [];
+    const walk = (o: unknown): void => {
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) return o.forEach(walk);
+      if (Array.isArray((o as { attr_params?: unknown[] }).attr_params)) groups.push(o as { attr_params: unknown[] });
+      Object.values(o).forEach(walk);
+    };
+    walk(p.func);
+    const group = groups.find((g) => g.attr_params.includes(first.el))!;
+    group.attr_params.push({
+      key: 'pos_limit_io_trigger_type', type: FuncAttrType.DATA_COMBOX_E,
+      combo_type: { type_key: 'CTL_EDGE_RISING', type_desc: '', type_groups: [{ key: 'CTL_EDGE_RISING', desc: '' }, { key: 'CTL_EDGE_FALLING', desc: '' }] },
+    } as never);
+    expect(bindings(p).map((b) => b.key)).not.toContain('pos_limit_io_trigger_type');
+    expect(validate(p).findings.filter((f) => f.rule === 'func.binding')).toEqual([]);
+  });
+
+  it('every FIXED_E function parameter in the real models is still found', () => {
+    for (const f of readdirSync('fixtures').filter((x) => x.endsWith('.cmodel'))) {
+      const p = open(f.replace('.cmodel', ''));
+      let fixed = 0;
+      const walk = (o: unknown): void => {
+        if (!o || typeof o !== 'object') return;
+        if (Array.isArray(o)) return o.forEach(walk);
+        if ((o as { type?: number }).type === FuncAttrType.FIXED_E && 'key' in o) fixed++;
+        Object.values(o).forEach(walk);
+      };
+      walk(p.func);
+      expect(bindings(p).length, f).toBe(fixed);
+    }
   });
 });

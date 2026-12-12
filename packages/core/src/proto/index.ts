@@ -29,6 +29,11 @@ export const FuncFunctionType: MessageType = MODEL_DES.Robot_Function;
 export const FuncChildType: MessageType = MODEL_DES.Robot_Child_Function;
 export const FuncCommonAttrType: MessageType = MODEL_DES.Message_CommonAttr;
 export const AbiType: MessageType = MODEL_ABI.Controller_Ability;
+/**
+ * FuncDesc's own attribute-type enum (MESSAGE_ATTRIBUTE_TYPE). It numbers differently from CompDesc's
+ * DataType: here FIXED_E is 11 and 12 is DATA_COMBOX_E, so function parameters must never be compared with DataType.
+ */
+export const FuncAttrType = MODEL_DES.MESSAGE_ATTRIBUTE_TYPE as unknown as Readonly<Record<'FIXED_E' | 'DATA_COMBOX_E', number>>;
 
 export type FileKind = 'comp' | 'func' | 'abi';
 const TYPES: Record<FileKind, MessageType> = { comp: CompType, func: FuncType, abi: AbiType };
