@@ -25,6 +25,10 @@ const en = {
   'welcome.choose': 'Choose file…',
   'welcome.saved': 'Saved models',
   'welcome.savedNone': 'No saved models yet.',
+  'welcome.tokenTitle': 'Saved models on this server',
+  'welcome.tokenHint': 'This server protects its saved models. Enter the access token you were given (it is kept in this browser).',
+  'welcome.token': 'Access token',
+  'welcome.tokenOk': 'Unlock',
   'welcome.modules': '{n} {n|module|modules}',
   'welcome.delete': 'Delete',
   'welcome.deleteTitle': 'Delete from the server',
@@ -283,6 +287,7 @@ const en = {
   'srv.too_large': 'The model is too large for the server.',
   'srv.not_a_cmodel': 'The server did not accept the file as a .cmodel.',
   'srv.method_not_allowed': 'The server does not support this action.',
+  'srv.unauthorized': 'The server needs an access token for its saved models.',
   'srv.other': 'The server answered: {detail}',
   'srv.offline': 'The server could not be reached ({detail}).',
 
@@ -374,6 +379,10 @@ const zh: Record<Key, string> = {
   'welcome.choose': '选择文件…',
   'welcome.saved': '已保存的机型',
   'welcome.savedNone': '暂无保存的机型。',
+  'welcome.tokenTitle': '服务器上保存的机型',
+  'welcome.tokenHint': '此服务器保护已保存的机型。请输入你获得的访问令牌（保存在本浏览器中）。',
+  'welcome.token': '访问令牌',
+  'welcome.tokenOk': '解锁',
   'welcome.modules': '{n} 个模块',
   'welcome.delete': '删除',
   'welcome.deleteTitle': '从服务器删除',
@@ -632,6 +641,7 @@ const zh: Record<Key, string> = {
   'srv.too_large': '模型太大，服务器无法保存。',
   'srv.not_a_cmodel': '服务器不接受该文件：不是有效的 .cmodel。',
   'srv.method_not_allowed': '服务器不支持此操作。',
+  'srv.unauthorized': '服务器需要访问令牌才能读取已保存的机型。',
   'srv.other': '服务器返回：{detail}',
   'srv.offline': '无法连接服务器（{detail}）。',
 
@@ -776,7 +786,7 @@ export function useRuleTitle(): (id: string) => string {
   return (id) => ruleTitle(lang, id, ENGLISH_TITLE.get(id) ?? id);
 }
 
-const SERVER_CODES = new Set(['bad_name', 'not_found', 'empty', 'too_large', 'not_a_cmodel', 'method_not_allowed']);
+const SERVER_CODES = new Set(['bad_name', 'not_found', 'empty', 'too_large', 'not_a_cmodel', 'method_not_allowed', 'unauthorized']);
 /** Any thrown value as text in the current language: core messages and server errors are translated. */
 export function errorText(lang: Lang, err: unknown): string {
   if (err instanceof CodedError) return localize(lang, messageOf(err));

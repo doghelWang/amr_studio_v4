@@ -54,6 +54,7 @@ export const MESSAGES = {
 
   // ── reading files ──
   'file.notZip': 'Not a .cmodel file (a zip archive is expected)',
+  'file.tooBig': 'The archive unpacks to more than a model can hold (at most {files} files and {mb} MB)',
   'file.noDesc': '{file} is missing from the archive',
   'file.descJson': '{file} is not valid JSON',
   'file.descList': '{file} has no ModelFileDesc list',
@@ -80,6 +81,7 @@ export const MESSAGES = {
   'edit.expectsNumber': '"{key}" expects a number',
   'edit.expectsInteger': '"{key}" expects a whole number',
   'edit.notNegative': '"{key}" cannot be negative',
+  'edit.outOfRange': '{key}: {value} is outside {min}…{max}',
   'edit.uuid': 'The module UUID cannot be edited',
   'edit.noParam': '{module} has no parameter "{path}"',
   'edit.parentMissing': 'The parent must be an existing module',
@@ -121,6 +123,7 @@ export const MESSAGES = {
   'spec.needName': 'give the module a name to set its parameters (assemblies: name each module through names)',
   'spec.poseField': 'unknown pose field (use {fields}, parent)',
   'spec.notConnected': '{ref} is not connected to anything',
+  'spec.ipsExhausted': 'No free address left in {prefix}.{start}…254',
   'spec.base': '"{base}" is neither blank nor a known reference model ({refs})',
 } as const;
 

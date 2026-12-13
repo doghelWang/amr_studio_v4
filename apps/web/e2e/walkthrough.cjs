@@ -38,6 +38,11 @@ const step = async (name, fn) => {
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, acceptDownloads: true });
   // the UI starts in Chinese; this walkthrough runs in English and switches to Chinese near the end
   await page.addInitScript(() => { try { if (!localStorage.getItem('amr.lang')) localStorage.setItem('amr.lang', 'en'); } catch { /* fine */ } });
+  // a local Worker with AMR_MCP_TOKEN in .dev.vars protects its project storage: the browser holds the token, as after #token=…
+  const devVars = path.join(ROOT, 'apps/web/.dev.vars');
+  const vars = existsSync(devVars) ? require('node:fs').readFileSync(devVars, 'utf8') : '';
+  const apiToken = (/AMR_API_TOKEN=(.*)/.exec(vars) ?? /AMR_MCP_TOKEN=(.*)/.exec(vars))?.[1].trim(); // the API's order
+  if (apiToken && !EXTERNAL) await page.addInitScript((t) => { try { localStorage.setItem('amr.token', t); } catch { /* fine */ } }, apiToken);
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -73,10 +78,10 @@ const step = async (name, fn) => {
       await page.getByTestId('file-input').setInputFiles(FIX('diff-2lidar.cmodel'));
       await page.locator('.bar').waitFor();
       assert.match(await page.locator('.bar').innerText(), /22 modules/);
-      assert.match(await counts(), /0 errors 2 warnings/);
+      assert.match(await counts(), /0 errors 3 warnings/);
       await page.locator('.overview .facts').waitFor();
       assert.ok((await page.locator('.bars li').count()) > 4);
-      assert.equal(await page.locator('.overview .findings li').count(), 2);
+      assert.equal(await page.locator('.overview .findings li').count(), 3);
       await shot('02-overview');
     });
     await step('module tree and search on the Modules screen', async () => {
@@ -100,13 +105,13 @@ const step = async (name, fn) => {
     });
     await step('fix lidar yaw → heading warning clears', async () => {
       await setField('struct/locCoordYAW', 45);
-      assert.match(await counts(), /0 errors 1 warning/);
+      assert.match(await counts(), /0 errors 2 warnings/);
     });
     await step("give driver-left its own CAN node ID (it shared the controller's: a note, the firmware does not use the controller's)", async () => {
       await page.locator('.tree .item', { hasText: 'driver-left' }).click();
       await page.locator('.props h2', { hasText: 'driver-left' }).waitFor();
       await setField('if/CAN_1/param/nodeId', 3);
-      assert.match(await counts(), /0 errors 1 warning/);
+      assert.match(await counts(), /0 errors 2 warnings/);
     });
     await step('chassis & drive: outline, idle/full-load pairs, drive trains', async () => {
       await tab('Chassis & drive');
@@ -169,14 +174,14 @@ const step = async (name, fn) => {
       assert.match(await counts(), /errors? /);
       await shot('09-matrix');
       await page.getByRole('button', { name: 'Undo' }).click();
-      assert.match(await counts(), /0 errors 1 warning/);
+      assert.match(await counts(), /0 errors 2 warnings/);
       await tab('Buses & links');
     });
-    await step('functions: rebind the obstacle laser → last warning clears', async () => {
+    await step('functions: rebind the obstacle laser → the lidar warning clears', async () => {
       await tab('Functions');
       const row = page.locator('tr', { has: page.locator('select') }).filter({ has: page.locator('option[value="laser-C200"]:checked') }).first();
       await row.locator('select').selectOption('laser-front');
-      assert.match(await counts(), /0 errors 0 warnings/);
+      assert.match(await counts(), /0 errors 1 warning/);
       await shot('10-functions');
     });
     await step('functions: add an instance from the library and remove it again', async () => {
@@ -193,9 +198,10 @@ const step = async (name, fn) => {
       await page.getByRole('button', { name: 'Undo' }).click();
       assert.equal(await page.locator('.instance').count(), before);
     });
-    await step('check & export shows a clean result with a summary; notes can be shown', async () => {
+    await step('check & export: no errors, ready to export, with a summary; notes can be shown', async () => {
       await tab('Check & export');
-      await page.getByText('No errors or warnings.').waitFor();
+      // left: chassis.speed (this file's motors give 68 mm/s against 2000 mm/s: vendor data, not an edit to make here)
+      assert.match(await counts(), /0 errors 1 warning/);
       await page.getByText('No errors: ready to export.').waitFor();
       await page.locator('.chip.info input').check();
       assert.ok((await page.locator('.findings li').count()) > 5);
@@ -204,9 +210,9 @@ const step = async (name, fn) => {
     });
     await step('undo brings the warning back, redo clears it again', async () => {
       await page.getByRole('button', { name: 'Undo' }).click();
-      assert.match(await counts(), /0 errors 1 warning/);
+      assert.match(await counts(), /0 errors 2 warnings/);
       await page.getByRole('button', { name: 'Redo' }).click();
-      assert.match(await counts(), /0 errors 0 warnings/);
+      assert.match(await counts(), /0 errors 1 warning/);
     });
     await step('compare with the original file shows exactly the three edits', async () => {
       await tab('Compare');
@@ -258,7 +264,7 @@ const step = async (name, fn) => {
       await page.locator('.saved li', { hasText: '23 modules' }).locator('button.link').first().click();
       await page.locator('.bar').waitFor();
       assert.match(await page.locator('.bar').innerText(), /23 modules/);
-      assert.match(await counts(), /0 errors 0 warnings/);
+      assert.match(await counts(), /0 errors 1 warning/);
     });
     await step('new model from scratch: chassis, wheel set, controller, navigation', async () => {
       await page.getByRole('button', { name: 'Close' }).click();

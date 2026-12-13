@@ -92,6 +92,18 @@ export class SpecError extends EditError {
 
 const POSE_PATH: Record<string, string> = { x: 'locCoordX', y: 'locCoordY', z: 'locCoordZ', roll: 'locCoordROLL', pitch: 'locCoordPITCH', yaw: 'locCoordYAW' };
 
+/**
+ * The provenance key ("module|path") of an `assumed` item, which a spec may write as "module|path",
+ * "module.path" or "module.pose.x". Module names may contain dots, so the path is found by its section.
+ */
+export function assumedKey(item: string): string {
+  const pose = /^(.+)\.pose\.(x|y|z|roll|pitch|yaw)$/.exec(item);
+  if (pose) return `${pose[1]}|struct/${POSE_PATH[pose[2]]}`;
+  if (item.includes('|')) return item;
+  const path = /^(.+)\.((?:struct|if|private|general)\/.*)$/.exec(item);
+  return path ? `${path[1]}|${path[2]}` : item;
+}
+
 /** Structural checks with spec paths, before anything is applied. */
 export function checkShape(spec: unknown): string[] {
   const errs: string[] = [];
@@ -199,12 +211,22 @@ function allocate(p: Project, spec: AmrSpec, explicit: Set<string>): CompileResu
   }
   for (const [i, a] of (spec.allocate?.ips ?? []).entries()) {
     const bus = busOf(a.bus);
+    const prefix = a.prefix.replace(/\.$/, '');
     let next = a.start;
+    // addresses on this subnet already given explicitly (as the node-ID allocation does) are skipped
+    const used = new Set<number>();
+    for (const pt of bus.ports) {
+      const ip = String(ifaceValue(pt.iface, 'ip') ?? '');
+      if (explicit.has(`${nameOf(pt.module.comp)}|if/${pt.iface.key}/param/ip`) && ip.startsWith(`${prefix}.`)) used.add(Number(ip.slice(prefix.length + 1)));
+    }
     for (const pt of byName(bus.ports)) {
       if (portLabel(pt) === a.bus || ifaceValue(pt.iface, 'ip') === undefined) continue;
       const key = `${nameOf(pt.module.comp)}|if/${pt.iface.key}/param/ip`;
       if (explicit.has(key)) continue;
-      const ip = `${a.prefix.replace(/\.$/, '')}.${next++}`;
+      while (used.has(next)) next++;
+      if (next > 254) throw new SpecError(`allocate.ips[${i}]`, { code: 'spec.ipsExhausted', vars: { prefix, start: a.start } });
+      used.add(next);
+      const ip = `${prefix}.${next++}`;
       try {
         applyOps(p, [{ op: 'set', module: nameOf(pt.module.comp), path: `if/${pt.iface.key}/param/ip`, value: ip }]);
       } catch (err) {

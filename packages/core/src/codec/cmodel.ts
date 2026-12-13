@@ -1,7 +1,7 @@
 /** Open and save a .cmodel: decode its three model files into proto messages, re-encode only what was edited, keep MD5s right. */
 import { zipSync } from 'fflate';
-import { CmodelError, DESC_FILE, md5Hex, readContainer, type FileDescEntry } from './container';
-export { CmodelError, DESC_FILE, md5Hex, readContainer, type Container, type FileDescEntry } from './container';
+import { CmodelError, DESC_FILE, md5Hex, readContainer, type DescDoc, type FileDescEntry } from './container';
+export { CmodelError, DESC_FILE, md5Hex, readContainer, UNZIP_LIMITS, type Container, type DescDoc, type FileDescEntry } from './container';
 import { decode, encode, type FileKind, type ModuleInfo, type RobotDescription } from '../proto/index';
 import { english, messageOf, type Message } from '../messages';
 
@@ -14,6 +14,8 @@ export interface Project {
   /** Every zip entry with its current bytes, in original order. Unknown files are carried through untouched. */
   entries: Map<string, Uint8Array>;
   desc: FileDescEntry[];
+  /** ModelFileDesc.json as read (keys besides ModelFileDesc are written back unchanged). */
+  descDoc?: DescDoc;
   files: Partial<Record<FileKind, string>>;
   comp: ModuleInfo;
   func: RobotDescription;
@@ -26,7 +28,7 @@ export interface Project {
 }
 
 export function openCmodel(bytes: Uint8Array, name = 'model'): Project {
-  const { zip, desc, issues: loadMessages } = readContainer(bytes);
+  const { zip, desc, descDoc, issues: loadMessages } = readContainer(bytes);
   const loadIssues = loadMessages.map(english);
   const entries = new Map(Object.entries(zip));
   const files: Project['files'] = {};
@@ -47,6 +49,7 @@ export function openCmodel(bytes: Uint8Array, name = 'model'): Project {
     name: name.replace(/\.cmodel$/i, ''),
     entries,
     desc,
+    descDoc,
     files,
     comp: load('comp') as ModuleInfo,
     func: load('func') as RobotDescription,
@@ -72,7 +75,7 @@ export function commit(p: Project): void {
     const d = p.desc.find((e) => e.name === file);
     if (d) d.md5 = md5Hex(bytes);
   }
-  p.entries.set(DESC_FILE, new TextEncoder().encode(JSON.stringify({ ModelFileDesc: p.desc }, null, 4) + '\n'));
+  p.entries.set(DESC_FILE, new TextEncoder().encode(JSON.stringify({ ...(p.descDoc ?? {}), ModelFileDesc: p.desc }, null, 4) + '\n'));
   p.dirty.clear();
 }
 

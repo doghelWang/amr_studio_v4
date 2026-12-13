@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  addFunction, applyOps, bindings, compileSpec, decode, encode, extractSpec, findModule, instances, loadCatalog, openCmodel, restore,
+  addFunction, applyOps, bindings, compileSpec, decode, diffProjects, encode, extractSpec, findModule, instances, loadCatalog, openCmodel, restore,
   saveCmodel, setAttr, setFunctionEnabled, setFunctionParam, snapshot, touch, validate, EditError, type Project,
 } from '../src/index';
 import { readCmodel } from '../src/node';
@@ -134,6 +134,15 @@ describe('V2.0 function switch', () => {
     const other = ['NAVI_SLAM', 'NAVI_INERTANCE', 'NAVI_CODE', 'NAVI_VSLAM'].find((v) => !navi.includes(v));
     if (other) expect(() => addFunction(p, 'locationAbility/navi', other, {}, { key: 'naviUniqueKey' })).not.toThrow();
     expect(() => addFunction(p, 'locationAbility/navi', navi[0], {}, { key: 'naviUniqueKey' })).toThrow(/only one/);
+  });
+
+  it('diff reports a switch that changed (the plain form cannot see it)', () => {
+    const a = asV2('mq-q3', (v) => v !== 'BUTTON_START');
+    const b = asV2('mq-q3', (v) => v !== 'BUTTON_START');
+    expect(diffProjects(a, b).total).toBe(0);
+    setFunctionEnabled(b, instances(b).find((i) => i.variant === 'BUTTON_START')!.id, true);
+    const d = diffProjects(a, openCmodel(saveCmodel(b), 'b'));
+    expect(d.functions).toEqual([{ path: expect.stringMatching(/^HCI\/button\/.*: enabled$/), a: false, b: true }]);
   });
 
   it('a spec keeps the switch: extract → compile gives the same states', async () => {

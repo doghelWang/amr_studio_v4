@@ -30,10 +30,17 @@ try {
   assert.ok(log.includes('localhost'), `preview did not start:\n${log}`);
   step('Worker running in workerd (vite preview)');
 
-  const put = await fetch(`${base}/api/v1/projects/mq-q3`, { method: 'PUT', body: readFileSync(join(ROOT, 'fixtures/mq-q3.cmodel')) });
+  // with remote MCP on, the project storage needs the token too (models saved over MCP land there)
+  const body = readFileSync(join(ROOT, 'fixtures/mq-q3.cmodel'));
+  assert.equal((await fetch(`${base}/api/v1/projects/mq-q3`, { method: 'PUT', body })).status, 401);
+  assert.equal((await fetch(`${base}/api/v1/projects`)).status, 401);
+  assert.equal((await fetch(`${base}/api/v1/projects/x`, { method: 'DELETE', headers: { authorization: 'Bearer wrong' } })).status, 401);
+  assert.equal((await fetch(`${base}/api/v1/system/version`)).status, 200);
+  const put = await fetch(`${base}/api/v1/projects/mq-q3`, { method: 'PUT', body, headers: { authorization: `Bearer ${token}` } });
   assert.equal(put.status, 200);
   assert.equal((await fetch(`${base}/mcp`, { method: 'POST', body: '{}' })).status, 401);
-  step('vendor model uploaded through the web API; /mcp without token → 401');
+  assert.equal((await fetch(`${base}/mcp/%E0%A4%A`, { method: 'POST', body: '{}' })).status, 401); // malformed: refused, not a 500
+  step('project API and /mcp refuse requests without the token; with it the vendor model uploads');
 
   const client = new Client({ name: 'workerd-e2e', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
@@ -71,8 +78,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(address);
+  // the token is handed over once in the link's fragment, then kept by the browser
+  await page.goto(`${address}#token=${encodeURIComponent(token)}`);
   await page.locator('.bar').waitFor({ timeout: 15000 });
+  assert.equal(new URL(page.url()).hash, '', 'the token is removed from the address bar');
   // the studio opens in Chinese by default
   assert.match(await page.locator('.bar').innerText(), /WORKERD-DEMO[\s\S]*5 个模块/);
   await page.locator('[role="tab"]', { hasText: '接线' }).click();

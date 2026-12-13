@@ -5,7 +5,7 @@ Also an MCP server: Claude builds and checks `.cmodel` files from a conversation
 Inspect, edit, validate and compare AMR `.cmodel` files. One TypeScript core (`@amr/core`) runs in the browser, the CLI and the Cloudflare Worker.
 
 ```
-npm ci               # Node >=22.18 (.nvmrc); `npm run map` for an overview
+npm ci               # Node >=22.23 (.nvmrc); `npm run map` for an overview
 npm run gen          # schema + catalog from proto/ and catalog/
 npm test             # all tests; npm run lint / npm run typecheck as in CI
 npm run mcpb         # Claude Desktop extension → dist/amr-studio.mcpb
@@ -13,7 +13,7 @@ npm run mcp          # MCP server over stdio (development)
 npm run dev          # web UI at http://localhost:5173, Worker running in workerd
 npm run build        # production build into apps/web/dist
 npm run e2e          # browser walkthrough against the build
-npm run deploy       # cf deploy (needs Node 22.18+ and `npx cf auth login`)
+npm run deploy       # cf deploy (needs Node 22.23+ (the cf CLI requires it) and `npx cf auth login`)
 npm run amr -- check fixtures/diff-2lidar.cmodel
 npm run amr -- diff  fixtures/modelset.cmodel fixtures/modelset-wide.cmodel
 ```

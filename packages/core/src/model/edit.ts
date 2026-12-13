@@ -3,7 +3,7 @@
  * They keep the model structurally sound (reciprocal links, unique names, no dangling link UUIDs).
  */
 import { touch, type Project } from '../codec/cmodel';
-import { CompType, DataType, type BaseElement, type Component, type FuncAttribute, type InterfaceGroup, type ModuleInfo } from '../proto/index';
+import { CompType, DataType, FuncAttrType, type BaseElement, type Component, type FuncAttribute, type InterfaceGroup, type ModuleInfo } from '../proto/index';
 import {
   allRows, bindings, findRow, interfacesOf, mainTypeOf, modules, nameOf, portIndex, uuidOf, valueField,
   type Binding, type ModuleRef, type Scalar,
@@ -18,7 +18,14 @@ const DEFAULT_FIELD: Record<number, string> = {
   [DataType.UINT64]: 'uint64_value', [DataType.FLOAT]: 'float_value', [DataType.DOUBLE]: 'double_value',
   [DataType.COMBOX]: 'combo_type', [DataType.FIXED_E]: 'string_fix',
 };
+/** FuncDesc numbers its attribute types differently (FIXED_E = 11, DATA_COMBOX_E = 12): never use the table above for it. */
+const FUNC_DEFAULT_FIELD: Record<number, string> = {
+  ...DEFAULT_FIELD, [DataType.IP]: 'string_value',
+  [FuncAttrType.FIXED_E]: 'string_fix', [FuncAttrType.DATA_COMBOX_E]: 'combo_type',
+};
 const INT_FIELDS = new Set(['int32_value', 'uint32_value', 'int64_value', 'uint64_value']);
+/** What protobuf can hold without wrapping around; 64-bit values beyond 2^53 are written from their digits. */
+const INT_RANGE: Record<string, [number, number]> = { int32_value: [-(2 ** 31), 2 ** 31 - 1], uint32_value: [0, 2 ** 32 - 1] };
 const UNSIGNED = new Set(['uint32_value', 'uint64_value']);
 const FLOAT_FIELDS = new Set(['float_value', 'double_value']);
 
@@ -48,9 +55,12 @@ export function withSeededUuids<T>(seed: string, fn: () => T): T {
   }
 }
 
-/** Set the value of one element, keeping the oneof member it already uses. */
-export function setElementValue(el: BaseElement | FuncAttribute, value: Scalar): void {
-  const field = valueField(el) ?? DEFAULT_FIELD[el.type];
+/**
+ * Set the value of one element, keeping the oneof member it already uses. An element without a value gets the field
+ * of its type; `file` says whose type numbers those are (CompDesc and FuncDesc number them differently).
+ */
+export function setElementValue(el: BaseElement | FuncAttribute, value: Scalar, file: 'comp' | 'func' = 'comp'): void {
+  const field = valueField(el) ?? (file === 'func' ? FUNC_DEFAULT_FIELD : DEFAULT_FIELD)[el.type];
   if (!field || field === 'bytes_value') throw new EditError('edit.notEditable', { key: el.key, type: String(el.type) });
   const rec = el as Record<string, unknown>;
   if (field === 'combo_type') {
@@ -71,6 +81,15 @@ export function setElementValue(el: BaseElement | FuncAttribute, value: Scalar):
     if (String(value).trim() === '' || !Number.isFinite(n)) throw new EditError('edit.expectsNumber', { key: el.key });
     if (INT_FIELDS.has(field) && !Number.isInteger(n)) throw new EditError('edit.expectsInteger', { key: el.key });
     if (UNSIGNED.has(field) && n < 0) throw new EditError('edit.notNegative', { key: el.key });
+    const range = INT_RANGE[field];
+    if (range && (n < range[0] || n > range[1])) throw new EditError('edit.outOfRange', { key: el.key, value: String(value), min: range[0], max: range[1] });
+    // 64-bit: a number past 2^53 has already lost digits, so such values are kept as the digits given
+    if ((field === 'int64_value' || field === 'uint64_value') && !Number.isSafeInteger(n)) {
+      const digits = String(value).trim();
+      if (!/^-?\d+$/.test(digits)) throw new EditError('edit.outOfRange', { key: el.key, value: digits, min: Number.MIN_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER });
+      rec[field] = digits;
+      return;
+    }
     rec[field] = n;
     return;
   }
@@ -163,7 +182,17 @@ export function renameModule(p: Project, m: ModuleRef, name: string): void {
   touch(p, 'comp');
   for (const b of bindings(p)) {
     if (b.module === old) {
-      setElementValue(b.el, next);
+      setElementValue(b.el, next, 'func');
+      touch(p, 'func');
+    }
+  }
+  // the vendor tool stores some instances (actors) under their module's name in place of the variant key
+  const variants = new Set<string>();
+  const lib = (p.abi as { function_ability?: { child_function?: { attr?: { combox_param?: { custom_combox?: { element?: { key: string }[] } } }[] }[] }[] }).function_ability ?? [];
+  for (const f of lib) for (const c of f.child_function ?? []) for (const a of c.attr ?? []) for (const e of a.combox_param?.custom_combox?.element ?? []) variants.add(e.key);
+  for (const fn of p.func.function ?? []) for (const ch of fn.child_function ?? []) for (const a of ch.attr ?? []) {
+    if (a.combox_param && a.combox_param.key === old && !variants.has(old)) {
+      a.combox_param.key = next;
       touch(p, 'func');
     }
   }
@@ -188,8 +217,10 @@ export function compatiblePorts(a: string, b: string): boolean {
 export function link(p: Project, uuidA: string, uuidB: string): void {
   const a = port(p, uuidA), b = port(p, uuidB);
   if (a.iface === b.iface) throw new EditError('edit.linkSelf');
-  // A controller's ETH ports are bridged by its on-board switch; vendor models record that as a link between them.
-  if (a.module.comp === b.module.comp && !(a.iface.type === 'ETH' && b.iface.type === 'ETH')) throw new EditError('edit.linkOwn');
+  // A controller's ETH ports are bridged by its on-board switch; vendor models record that as a link between them
+  // (only ever on the main controller, which is also the only module link.self lets do it).
+  const bridged = a.iface.type === 'ETH' && b.iface.type === 'ETH' && mainTypeOf(a.module.comp) === 'mainCPU';
+  if (a.module.comp === b.module.comp && !bridged) throw new EditError('edit.linkOwn');
   if (!compatiblePorts(a.iface.type, b.iface.type)) throw new EditError('edit.linkType', { a: a.iface.type, b: b.iface.type });
   if (!a.iface.linked_interface_uuid.includes(uuidB)) a.iface.linked_interface_uuid.push(uuidB);
   if (!b.iface.linked_interface_uuid.includes(uuidA)) b.iface.linked_interface_uuid.push(uuidA);
@@ -209,7 +240,7 @@ export function unlink(p: Project, uuidA: string, uuidB: string): void {
 }
 
 export function setBinding(p: Project, b: Binding, moduleName: string): void {
-  setElementValue(b.el, moduleName);
+  setElementValue(b.el, moduleName, 'func');
   touch(p, 'func');
 }
 

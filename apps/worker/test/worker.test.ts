@@ -51,6 +51,25 @@ describe('worker API', () => {
       expect(await r.json()).toMatchObject({ error });
     }
   });
+  it('project storage needs the token once one is configured (AMR_API_TOKEN, else AMR_MCP_TOKEN)', async () => {
+    for (const secrets of [{ AMR_API_TOKEN: 'api-secret' }, { AMR_MCP_TOKEN: 'api-secret' }, { AMR_API_TOKEN: 'api-secret', AMR_MCP_TOKEN: 'other' }]) {
+      const e: Env = { ...env(), ...secrets };
+      for (const [method, path, body] of [['GET', '/api/v1/projects'], ['GET', '/api/v1/projects/x'], ['PUT', '/api/v1/projects/x', cmodel], ['DELETE', '/api/v1/projects/x']] as const) {
+        const r = await call(e, method, path, body);
+        expect(r.status, `${method} ${path}`).toBe(401);
+        expect(await r.json()).toMatchObject({ error: 'unauthorized' });
+        expect((await call(e, method, path, body, { authorization: 'Bearer wrong' })).status).toBe(401);
+      }
+      expect((await call(e, 'PUT', '/api/v1/projects/x', cmodel, { authorization: 'Bearer api-secret' })).status).toBe(200);
+      expect((await call(e, 'GET', '/api/v1/system/version')).status).toBe(200); // not protected
+    }
+  });
+  it('a malformed ModelFileDesc is refused as not a cmodel, not as an internal error', async () => {
+    const { zipSync, strToU8 } = await import('fflate');
+    const r = await call(env(), 'PUT', '/api/v1/projects/x', zipSync({ 'ModelFileDesc.json': strToU8('{"ModelFileDesc":[null]}') }));
+    expect(r.status).toBe(422);
+    expect(await r.json()).toMatchObject({ error: 'not_a_cmodel' });
+  });
   it('refuses an archive whose contents do not match its description', async () => {
     const { unzipSync, zipSync } = await import('fflate');
     const z = unzipSync(cmodel);

@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import path, { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { createServer } from '../src/server';
 import { Workspace } from '../src/workspace';
-import { FsStore, nodeHost } from '../src/node-host';
+import { FsStore, insideRoot, nodeHost } from '../src/node-host';
+import { startStudio } from '../src/studio';
 
 const REFS = ['diff-2lidar', 'modelset', 'mq-q3', 'mq-q3-actuator'].map((f) => join(process.cwd(), 'fixtures', `${f}.cmodel`));
 const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
@@ -72,9 +73,10 @@ describe('P1 acceptance: fix the two-lidar model through the tools', () => {
   it('imports, finds the problems, fixes them, undoes and redoes, saves', async () => {
     const [msg, c] = await call('open_model', { model: src, as: 'two-lidar' });
     expect(msg).toContain('imported');
-    expect([c.errors, c.warnings]).toEqual([0, 2]);
+    // chassis.speed: the wheels name their motors (relateMotor), so the drive train is checked (motors grouped apart)
+    expect([c.errors, c.warnings]).toEqual([0, 3]);
     const [, findings] = await call('validate');
-    expect(findings.map((f: { rule: string }) => f.rule).sort()).toEqual(['lidar.forward', 'lidar.heading']);
+    expect(findings.map((f: { rule: string }) => f.rule).sort()).toEqual(['chassis.speed', 'lidar.forward', 'lidar.heading']);
 
     const [, d] = await call('describe_model');
     const obstacle = d.functions.find((f: { variant: string; params: Record<string, string> }) => f.variant === 'SAFETY_OBS_LASER' && f.params.relatedSafetyLaser === 'laser-C200');
@@ -86,7 +88,7 @@ describe('P1 acceptance: fix the two-lidar model through the tools', () => {
         { op: 'setFunction', id: obstacle.id, params: { relatedSafetyLaser: 'laser-front' } },
       ],
     });
-    expect([edited.errors, edited.warnings]).toEqual([0, 0]);
+    expect([edited.errors, edited.warnings]).toEqual([0, 1]); // chassis.speed is data the fixes do not touch
 
     // a bad batch changes nothing
     await expect(call('edit_model', { ops: [{ op: 'pose', module: 'laser-front', yaw: 90 }, { op: 'set', module: 'laser-front', path: 'if/ETH_1/param/port', value: 'x' }] })).rejects.toThrow(/operation 2 \(set\).*expects a number/);
@@ -95,10 +97,10 @@ describe('P1 acceptance: fix the two-lidar model through the tools', () => {
 
     const [u, undone] = await call('undo');
     expect(u).toContain('back to revision');
-    expect([undone.errors, undone.warnings]).toEqual([0, 2]); // back to the original: the two lidar warnings
+    expect([undone.errors, undone.warnings]).toEqual([0, 3]); // back to the original: two lidar warnings and chassis.speed
     await call('undo'); // the undo itself was a revision: undoing it returns to the fixed state
     const [, again] = await call('validate');
-    expect(again).toEqual([]);
+    expect(again.map((f: { rule: string }) => f.rule)).toEqual(['chassis.speed']);
 
     const [saved] = await call('save_model', { final: true });
     expect(saved).toContain('final');
@@ -165,6 +167,8 @@ assumed: [laser-Front.pose.x]
     const [, review] = await call('review_values', { include_template: false });
     expect(review).toEqual([{ module: 'laser-Front', path: 'struct/locCoordX', value: 410, source: 'assumed' }]);
     await call('confirm_values', { items: ['laser-Front|struct/locCoordX'] });
+    // the spec wrote it as laser-Front.pose.x: confirming removes it from the spec's assumed list too
+    expect(YAML.parse(readFileSync(join(root, 'models', 'DEMO-600', 'spec.yaml'), 'utf8')).assumed).toEqual([]);
     await call('save_model', { final: true });
 
     // later edits are recorded in the spec, so re-applying it reproduces them
@@ -185,6 +189,16 @@ assumed: [laser-Front.pose.x]
     // and the exported file is a valid model that the other tools read
     const [, v] = await call('validate', { model: out });
     expect(v.filter((f: { level: string }) => f.level === 'error')).toEqual([]);
+  });
+
+  it('undo restores where values came from, not only the model', async () => {
+    await call('apply_spec', { spec: spec.replace('amr: DEMO-600', 'amr: DEMO-UNDO') });
+    await call('confirm_values', { items: ['laser-Front.pose.x'] });
+    const [, none] = await call('review_values', { include_template: false });
+    expect(none).toEqual([]);
+    await call('undo');
+    const [, back] = await call('review_values', { include_template: false });
+    expect(back).toEqual([{ module: 'laser-Front', path: 'struct/locCoordX', value: 410, source: 'assumed' }]);
   });
 
   it('edit_model copies a module and renames follow module references', async () => {
@@ -212,5 +226,39 @@ assumed: [laser-Front.pose.x]
     expect(est.ops.length).toBeGreaterThan(8);
     const [, applied] = await call('edit_model', { ops: est.ops });
     expect(applied.errors).toBe(0);
+  });
+});
+
+describe('local host on any platform', () => {
+  it('the workspace check works with Windows paths (backslashes, drive letters) and POSIX paths', () => {
+    const w = path.win32, x = path.posix;
+    expect(insideRoot('C:\\data\\AMRStudio', 'C:\\data\\AMRStudio\\models\\a\\a.cmodel', w)).toBe(true);
+    expect(insideRoot('C:\\data\\AMRStudio', 'C:\\data\\AMRStudio', w)).toBe(true);
+    expect(insideRoot('C:\\data\\AMRStudio', 'C:\\data\\AMRStudio2\\x', w)).toBe(false);
+    expect(insideRoot('C:\\data\\AMRStudio', 'D:\\AMRStudio\\x', w)).toBe(false);
+    expect(insideRoot('/srv/amr/AMRStudio', '/srv/amr/AMRStudio/models/..x', x)).toBe(true); // a name starting with two dots
+    expect(insideRoot('/srv/amr/AMRStudio', '/srv/amr/AMRStudio-old/x', x)).toBe(false);
+    expect(insideRoot('/srv/amr/AMRStudio', '/srv/amr', x)).toBe(false);
+  });
+
+  it('the local studio survives bad requests and serves only its own folder', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'amr-studio-'));
+    const web = join(base, 'web');
+    mkdirSync(web);
+    writeFileSync(join(web, 'index.html'), 'APP');
+    mkdirSync(join(base, 'web-secret'));
+    writeFileSync(join(base, 'web-secret', 'key.txt'), 'SECRET');
+    const ws = new Workspace(new FsStore(mkdtempSync(join(tmpdir(), 'amr-ws2-'))), nodeHost([]));
+    await ws.init();
+    const studio = await startStudio(ws, web, 4390);
+    try {
+      expect((await fetch(`${studio.url}%E0%A4%A`)).status).toBe(400); // malformed: answered, not a crash
+      expect(await (await fetch(`${studio.url}..%2fweb-secret%2fkey.txt`)).text()).toBe('APP'); // a sibling folder is not served
+      expect((await fetch(`${studio.url}api/v1/projects`)).status).toBe(200); // and the server is still up
+      const big = await fetch(`${studio.url}api/v1/projects/big`, { method: 'PUT', body: new Uint8Array(21 * 1024 * 1024) });
+      expect(big.status).toBe(413);
+    } finally {
+      await studio.close();
+    }
   });
 });

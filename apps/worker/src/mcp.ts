@@ -13,7 +13,7 @@ import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validatio
 import { createServer } from '@amr/mcp/server';
 import { Workspace, type Host, type Store } from '@amr/mcp/workspace';
 import { modules, openCmodel } from '@amr/core';
-import type { Env, KV } from './api';
+import { bearer, tokenOk, type Env, type KV } from './api';
 
 const WS = 'ws:';
 const PROJECT = 'cmodel:';
@@ -62,28 +62,23 @@ function workerHost(kv: KV): Host {
   };
 }
 
-/** Constant-time comparison of the presented token with the configured one. */
-function tokenOk(presented: string | null, expected: string): boolean {
-  if (!presented) return false;
-  const a = new TextEncoder().encode(presented), b = new TextEncoder().encode(expected);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i % a.length] ?? 0) ^ (b[i % b.length] ?? 0);
-  return diff === 0;
-}
-
 const jsonError = (status: number, error: string, detail: string) =>
   new Response(JSON.stringify({ error, detail }), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 
 export async function handleMcp(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (!env.AMR_MCP_TOKEN) return jsonError(503, 'mcp_disabled', 'The MCP endpoint is off until the AMR_MCP_TOKEN secret is set');
+  // The token may come in the path (/mcp/<token>) for MCP clients that cannot send headers; prefer the header,
+  // since a path can end up in access logs.
   const fromPath = /^\/mcp\/([^/]+)$/.exec(url.pathname)?.[1];
-  const fromHeader = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? null;
-  if (!tokenOk(fromPath ? decodeURIComponent(fromPath) : fromHeader, env.AMR_MCP_TOKEN)) return jsonError(401, 'unauthorized', 'Missing or wrong token');
+  let presented = bearer(request);
+  if (fromPath) {
+    try { presented = decodeURIComponent(fromPath); } catch { presented = null; }
+  }
+  if (!tokenOk(presented, env.AMR_MCP_TOKEN)) return jsonError(401, 'unauthorized', 'Missing or wrong token');
 
   const ws = new Workspace(new KvStore(env.AMR_PROJECTS), workerHost(env.AMR_PROJECTS));
-  await ws.init();
-  await ws.loadReferences();
+  await ws.init(); // loads the catalog and the reference models
   const server = createServer(ws, {
     runtime: 'cloudflare-worker',
     jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),

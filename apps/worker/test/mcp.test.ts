@@ -47,8 +47,11 @@ describe('remote MCP endpoint', () => {
   it('a stateless session: upload through the web API, reference it, build, resume, studio sees it', async () => {
     const kv = memoryKv();
     const env: Env = { AMR_PROJECTS: kv, AMR_MCP_TOKEN: TOKEN };
-    // the user saves a vendor model through the web UI's API
-    const put = await worker.fetch(new Request('https://amr.example/api/v1/projects/mq-q3', { method: 'PUT', body: readFileSync('fixtures/mq-q3.cmodel') }), env);
+    // the user saves a vendor model through the web UI's API; with remote MCP on, storage needs the token too
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    expect((await worker.fetch(new Request('https://amr.example/api/v1/projects/mq-q3', { method: 'PUT', body: readFileSync('fixtures/mq-q3.cmodel') }), env)).status).toBe(401);
+    expect((await worker.fetch(new Request('https://amr.example/api/v1/projects'), env)).status).toBe(401);
+    const put = await worker.fetch(new Request('https://amr.example/api/v1/projects/mq-q3', { method: 'PUT', body: readFileSync('fixtures/mq-q3.cmodel'), headers: auth }), env);
     expect(put.status).toBe(200);
 
     const { call, client } = await connect(env, `https://amr.example/mcp/${TOKEN}`, {}); // token in the URL
@@ -73,11 +76,11 @@ describe('remote MCP endpoint', () => {
     const [open] = await second.call('open_in_studio');
     expect(open).toBe('Open https://amr.example/?model=REMOTE-1');
     // the model is in the web UI's project list
-    const list = (await (await worker.fetch(new Request('https://amr.example/api/v1/projects'), env)).json()) as { projects: { name: string; modules: number }[] };
+    const list = (await (await worker.fetch(new Request('https://amr.example/api/v1/projects', { headers: auth }), env)).json()) as { projects: { name: string; modules: number }[] };
     expect(list.projects.find((p) => p.name === 'REMOTE-1')).toMatchObject({ modules: 2 });
     // a save from the web UI becomes a revision in the workspace
-    const bytes = new Uint8Array(await (await worker.fetch(new Request('https://amr.example/api/v1/projects/REMOTE-1'), env)).arrayBuffer());
-    expect((await worker.fetch(new Request('https://amr.example/api/v1/projects/REMOTE-1', { method: 'PUT', body: bytes }), env)).status).toBe(200);
+    const bytes = new Uint8Array(await (await worker.fetch(new Request('https://amr.example/api/v1/projects/REMOTE-1', { headers: auth }), env)).arrayBuffer());
+    expect((await worker.fetch(new Request('https://amr.example/api/v1/projects/REMOTE-1', { method: 'PUT', body: bytes, headers: auth }), env)).status).toBe(200);
     const [, hist] = await second.call('history');
     expect(hist.map((h: { tool: string }) => h.tool)).toEqual(['apply_spec', 'studio']);
     // tools that need the Mac's file system say so

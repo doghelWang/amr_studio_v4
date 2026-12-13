@@ -4,7 +4,7 @@
  */
 import type { Project } from '../codec/cmodel';
 import { toPlain } from '../proto/index';
-import { interfacesOf, modules, nameOf, portIndex, portLabel, rows, shapeOf, type Scalar } from '../model/view';
+import { FUNC_ON_FIELD, FUNC_V2_FIELD, functionSwitch, interfacesOf, modules, nameOf, portIndex, portLabel, rows, shapeOf, type Scalar } from '../model/view';
 
 export type Flat = Map<string, Scalar>;
 export interface Change { path: string; a?: Scalar; b?: Scalar }
@@ -86,9 +86,10 @@ function flattenFunctions(p: Project): Flat {
   const out: Flat = new Map();
   const plain = toPlain('func', p.func) as { version?: string; function?: { type: string; child_function?: { type: string; attr?: Record<string, unknown>[] }[] }[] };
   if (plain.version) out.set('version', plain.version);
-  for (const fn of plain.function ?? []) for (const ch of fn.child_function ?? []) {
+  plain.function?.forEach((fn, fi) => fn.child_function?.forEach((ch, ci) => {
     const seen = new Map<string, number>();
-    for (const a of ch.attr ?? []) {
+    const raw = p.func.function[fi]?.child_function[ci]?.attr ?? [];
+    ch.attr?.forEach((a, ai) => {
       const body = flattenPlain({ ...a, key: undefined });
       const name = [...body].find(([k]) => /attr_params\[funName\]\/string_value$/.test(k))?.[1];
       const base = String(name ?? String(a.key).replace(/_\d+$/, ''));
@@ -97,9 +98,27 @@ function flattenFunctions(p: Project): Flat {
       const id = `${fn.type}/${ch.type}/${n > 1 ? `${base}#${n}` : base}`;
       out.set(id, 'present');
       for (const [k, v] of body) out.set(`${id}: ${k.replace(/combox_param\/|array_param\/|array_attr|attr_params/g, '').replace(/\/+/g, '/').replace(/^\//, '')}`, v);
-    }
+      // the plain form leaves out fields the proto does not define: the V2.0 on/off switch, and any others
+      const r = raw[ai];
+      const on = r && functionSwitch(r);
+      if (on !== undefined) out.set(`${id}: enabled`, on);
+      for (const [k, v] of unknownOf(r)) out.set(`${id}: ${k}`, v);
+    });
     if (!(ch.attr ?? []).length) out.set(`${fn.type}/${ch.type}`, 'present');
+  }));
+  return out;
+}
+
+/** Kept unknown fields of an instance (any depth), as path → hex; the switch fields are reported as `enabled`. */
+function unknownOf(v: unknown, path = 'unknown', out: Flat = new Map()): Flat {
+  if (!v || typeof v !== 'object' || ArrayBuffer.isView(v)) return out;
+  if (Array.isArray(v)) { v.forEach((x, i) => unknownOf(x, `${path}[${i}]`, out)); return out; }
+  for (const chunk of (v as { $unknown?: Uint8Array[] }).$unknown ?? []) {
+    const hex = Array.from(chunk, (b) => b.toString(16).padStart(2, '0')).join('');
+    if (path === 'unknown/combox_param' && (hex === (FUNC_V2_FIELD * 8).toString(16) + '01' || hex === (FUNC_ON_FIELD * 8).toString(16) + '01')) continue;
+    out.set(`${path}#${out.size}`, hex);
   }
+  for (const [k, x] of Object.entries(v)) if (k !== '$unknown') unknownOf(x, `${path}/${k}`, out);
   return out;
 }
 

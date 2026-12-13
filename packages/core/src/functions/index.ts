@@ -7,7 +7,7 @@
  * variant with its values filled in. Nothing here knows any function, variant or module type by name.
  */
 import { touch, type Project } from '../codec/cmodel';
-import { FuncCommonAttrType, FuncFunctionType, FuncChildType, toPlain } from '../proto/index';
+import { decode, encode, FuncCommonAttrType, FuncFunctionType, FuncChildType, toPlain } from '../proto/index';
 import type { ChildFunction, FuncAttribute, FuncComboAttr, RobotFunction } from '../proto/types';
 import {
   FUNC_ON_FIELD, FUNC_V2_FIELD, functionSwitch, hasFunctionSwitch, mainTypeOf, modules, nameOf, subTypeOf, unknownVarints, valueField, valueOf,
@@ -306,6 +306,17 @@ export function setFunctionEnabled(p: Project, id: string, on: boolean): void {
  * Returns the instance key.
  */
 export function addFunction(p: Project, slot: string, variant: string, params: Record<string, Scalar> = {}, opts: AddFunctionOptions = {}): string {
+  // all or nothing: a failure leaves FuncDesc exactly as it was (removed placeholders, new empty containers included)
+  const before = encode('func', p.func);
+  try {
+    return addFunctionOnce(p, slot, variant, params, opts);
+  } catch (err) {
+    p.func = decode('func', before);
+    throw err;
+  }
+}
+
+function addFunctionOnce(p: Project, slot: string, variant: string, params: Record<string, Scalar>, opts: AddFunctionOptions): string {
   const { fn, ch, def: proto } = findSlot(p, slot, variant);
   const switched = hasFunctionSwitch(rawAbiCombo(p, fn.type, ch.type, proto.key));
   const target = ensureChild(p, fn, ch);
@@ -369,14 +380,9 @@ export function addFunction(p: Project, slot: string, variant: string, params: R
   const after = target.attr.findIndex((a) => rank(a) > order.indexOf(proto.key));
   target.attr.splice(after < 0 ? target.attr.length : after, 0, msg);
   touch(p, 'func');
-  try {
-    for (const [k, v] of Object.entries(params)) {
-      if (proto.combox_param && collectCombos(msg.combox_param).some((c) => c.comb_name === k)) continue; // already chosen
-      setParamOn(p, fnMsg, target, msg, k, v);
-    }
-  } catch (err) {
-    target.attr.splice(target.attr.indexOf(msg), 1);
-    throw err;
+  for (const [k, v] of Object.entries(params)) {
+    if (proto.combox_param && collectCombos(msg.combox_param).some((c) => c.comb_name === k)) continue; // already chosen
+    setParamOn(p, fnMsg, target, msg, k, v);
   }
   return String(common.key);
 }
@@ -428,7 +434,7 @@ function setParamOn(p: Project, fn: RobotFunction, ch: ChildFunction, attr: Chil
       const err = checkReference(p, el.fixedSource, String(value));
       if (err) throw new EditError(err.code, err.vars);
     }
-    setElementValue(el, value);
+    setElementValue(el, value, 'func');
     touch(p, 'func');
     return;
   }

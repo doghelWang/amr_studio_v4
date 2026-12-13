@@ -1,14 +1,14 @@
 {
   "name": "amr-studio",
   "private": true,
-  "version": "5.5.0",
+  "version": "5.5.1",
   "type": "module",
   "workspaces": [
     "packages/*",
     "apps/*"
   ],
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.23"
   },
   "scripts": {
     "gen": "node scripts/gen-schema.mjs && node scripts/gen-catalog.mjs",

@@ -19,6 +19,14 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
   const [failed, setFailed] = useState<string | null>(null);
   const pick = useRef(onPick), open = useRef(onOpen);
   pick.current = onPick; open.current = onOpen;
+  // Selecting a module only recolours it: the scene (WebGL context, camera, controls) is built once per set of items.
+  const painted = useRef<{ mesh: THREE.Mesh; id: string; base: THREE.Color }[]>([]);
+  const accentRef = useRef<THREE.Color | null>(null);
+  const chosen = useRef(selected);
+  chosen.current = selected;
+  const paint = (id: string | null) => {
+    for (const m of painted.current) (m.mesh.material as THREE.MeshStandardMaterial).color.copy(id === m.id && accentRef.current ? accentRef.current : m.base);
+  };
 
   useEffect(() => {
     const el = host.current;
@@ -42,15 +50,18 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
     scene.add(sun);
 
     const accent = new THREE.Color(css('--accent', '#1f5fd1'));
+    accentRef.current = accent;
     const muted = new THREE.Color(css('--muted', '#667085'));
-    const meshes: { mesh: THREE.Mesh; id: string }[] = [];
+    const meshes: { mesh: THREE.Mesh; id: string; base: THREE.Color }[] = [];
+    painted.current = meshes;
     let extent = 500;
     for (const it of items) {
       const s = it.shape;
       const id = idOf(it.module);
       const isBody = it.type === 'chassis';
+      const base = isBody ? muted.clone() : new THREE.Color().setHSL((hash(it.type) % 360) / 360, 0.45, 0.55);
       const material = new THREE.MeshStandardMaterial({
-        color: id === selected ? accent : isBody ? muted : new THREE.Color().setHSL((hash(it.type) % 360) / 360, 0.45, 0.55),
+        color: base.clone(),
         transparent: isBody, opacity: isBody ? 0.25 : it.enabled ? 1 : 0.35,
       });
       let geom: THREE.BufferGeometry;
@@ -68,7 +79,7 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
         edges.rotation.copy(mesh.rotation);
         world.add(edges);
       }
-      meshes.push({ mesh, id });
+      meshes.push({ mesh, id, base });
       extent = Math.max(extent, Math.abs(it.pose.x) + (s?.l ?? 0), Math.abs(it.pose.y) + (s?.w ?? 0));
       if (it.fov && it.enabled) {
         const f = it.fov;
@@ -119,6 +130,7 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
     renderer.domElement.addEventListener('pointerup', onUp);
     renderer.domElement.addEventListener('dblclick', onDbl);
 
+    paint(chosen.current);
     let frame = 0;
     const loop = () => { controls.update(); renderer.render(scene, camera); frame = requestAnimationFrame(loop); };
     loop();
@@ -132,8 +144,11 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
       scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
       renderer.dispose();
       el.removeChild(renderer.domElement);
+      painted.current = [];
     };
-  }, [items, selected]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- selection is applied by the effect below, without a rebuild
+  }, [items]);
+  useEffect(() => paint(selected), [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (failed) return <p className="empty">{t('lay.failed3d', { msg: failed })}</p>;
   return <div ref={host} className="scene3d" data-testid="scene3d" />;

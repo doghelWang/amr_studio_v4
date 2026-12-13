@@ -6,6 +6,7 @@ import type { Project } from '../codec/cmodel';
 import { checkReference, instances } from '../functions/index';
 import { compatiblePorts } from '../model/edit';
 import { DataType } from '../proto/index';
+import { absolutePose, fovOf } from '../model/vehicle';
 import {
   bindings, buses, get, getNum, ifaceValue, interfacesOf, links, mainTypeOf, modules, nameOf, portIndex, portLabel,
   poseOf, rows, subTypeOf, uuidOf, type ModuleRef, type Port,
@@ -192,7 +193,9 @@ export const RULES: Rule[] = [
       const idx = portIndex(p);
       const out: Out = [];
       for (const m of mods) for (const iface of interfacesOf(m.comp)) {
-        if (iface.type === 'ETH') continue; // a controller's ETH ports are bridged by its on-board switch
+        // a controller's ETH ports are bridged by its on-board switch: vendor models link them to each other and list
+        // each one's own UUID (only ever on mainCPU, in every vendor and robot file); any other module may not
+        if (iface.type === 'ETH' && mainTypeOf(m.comp) === 'mainCPU') continue;
         const own: string[] = [];
         let self = false;
         for (const u of new Set(iface.linked_interface_uuid)) {
@@ -235,7 +238,7 @@ export const RULES: Rule[] = [
   {
     id: 'link.type', level: 'error', scope: 'topology', title: 'Linked ports are compatible',
     check: ({ p }) => {
-      return links(p).filter((l) => l.a.module.comp !== l.b.module.comp && !compatiblePorts(l.a.iface.type, l.b.iface.type) && !(l.a.iface.type === l.b.iface.type && /^(DI|DO|PI|PO|AI|AO)$/.test(l.a.iface.type) && false))
+      return links(p).filter((l) => l.a.module.comp !== l.b.module.comp && !compatiblePorts(l.a.iface.type, l.b.iface.type))
         .map((l) => ({ module: nameOf(l.a.module.comp), path: `if/${l.a.iface.key}`, ...say('link.type', { a: portLabel(l.a), typeA: l.a.iface.type, b: portLabel(l.b), typeB: l.b.iface.type }) }));
     },
   },
@@ -337,11 +340,11 @@ export const RULES: Rule[] = [
   /* ───── vehicle ───── */
   {
     id: 'vehicle.controller', level: 'error', scope: 'vehicle', title: 'Vehicle has a main controller',
-    check: ({ mods }) => (mods.length && !mods.some((m) => mainTypeOf(m.comp) === 'mainCPU') ? [say('vehicle.controller')] : []),
+    check: ({ mods }) => (mods.length && !mods.some((m) => !m.comp.bool_disable && mainTypeOf(m.comp) === 'mainCPU') ? [say('vehicle.controller')] : []),
   },
   {
     id: 'vehicle.battery', level: 'warning', scope: 'vehicle', title: 'Vehicle has a battery',
-    check: ({ mods }) => (mods.length && !mods.some((m) => mainTypeOf(m.comp) === 'battery') ? [say('vehicle.battery')] : []),
+    check: ({ mods }) => (mods.length && !mods.some((m) => !m.comp.bool_disable && mainTypeOf(m.comp) === 'battery') ? [say('vehicle.battery')] : []),
   },
   {
     id: 'vehicle.estop', level: 'warning', scope: 'vehicle', title: 'An emergency stop is bound to the safety function',
@@ -448,8 +451,12 @@ export const RULES: Rule[] = [
       const wheels = mods.filter((m) => mainTypeOf(m.comp) === 'driveWheel');
       if (!vmaxRow || !wheels.length) return out;
       const radius = Math.max(...wheels.map((w) => numAt(w, /\/wheelRadius$/) ?? 0));
+      // the motors the wheels name (relateMotor, a module reference); vendor files group them with the wheel or apart
+      // (10001/10003, diff-2lidar), so the group is only a fallback for wheels that name none
+      const named = new Set(wheels.flatMap((w) => rows(w.comp).filter((r) => r.el.type === DataType.FIXED_E && r.el.string_fix).map((r) => r.el.string_fix!)));
       const groups = new Set(wheels.map((w) => w.group));
-      for (const motor of mods.filter((m) => isMotor(m) && groups.has(m.group))) {
+      const motors = mods.filter(isMotor).filter((m) => named.has(nameOf(m.comp)));
+      for (const motor of motors.length ? motors : mods.filter((m) => isMotor(m) && groups.has(m.group))) {
         const rpm = numAt(motor, /\/RPM$/), gear = numAt(motor, /\/gearRatio$/);
         if (!rpm || !gear || !radius) continue;
         const v = (rpm / gear / 60) * 2 * Math.PI * radius;
@@ -463,10 +470,10 @@ export const RULES: Rule[] = [
   },
   {
     id: 'lidar.heading', level: 'warning', scope: 'vehicle', title: 'Lidar faces away from the vehicle body',
-    check: ({ mods }) => {
+    check: ({ p, mods }) => {
       const out: Out = [];
       for (const m of mods.filter(isLaser)) {
-        const ps = poseOf(m.comp);
+        const ps = absolutePose(p, m); // on the vehicle, through any rotated parent
         const r = Math.hypot(ps.x, ps.y);
         if (r < 50) continue;
         const dot = (Math.cos(deg(ps.yaw)) * ps.x + Math.sin(deg(ps.yaw)) * ps.y) / r;
@@ -482,12 +489,14 @@ export const RULES: Rule[] = [
       const lasers = bound.map((b) => mods.find((m) => nameOf(m.comp) === b.module)).filter((m): m is ModuleRef => !!m);
       if (!lasers.length) return [];
       const covers = (m: ModuleRef) => {
-        const s = numAt(m, /actualScanRangeHorizonStart$/), e = numAt(m, /actualScanRangeHorizonEnd$/);
-        if (s === undefined || e === undefined || s === e) return true; // unknown field of view: do not guess
-        let rel = (0 - poseOf(m.comp).yaw) % 360;
+        // the range actually used where recorded, else the nominal one; none recorded: unknown, do not guess
+        const f = fovOf(m);
+        if (!f) return true;
+        const s = f.usedStart ?? f.start, e = f.usedEnd ?? f.end;
+        let rel = (0 - absolutePose(p, m).yaw) % 360;
         if (rel > 180) rel -= 360;
         if (rel < -180) rel += 360;
-        return rel >= s && rel <= e;
+        return s <= e ? rel >= s && rel <= e : rel >= s || rel <= e; // a range may wrap past ±180°
       };
       return lasers.some(covers) ? [] : [{ module: nameOf(lasers[0].comp), path: 'struct/locCoordYAW', ...say('lidar.forward', { lasers: lasers.map((m) => nameOf(m.comp)).join(', ') }) }];
     },

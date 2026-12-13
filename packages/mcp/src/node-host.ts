@@ -1,10 +1,19 @@
-/** Local disk store and host for the Mac (Node). */
+/** Local disk store and host for macOS, Windows and Linux (Node). */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import path, { basename, dirname, join, resolve } from 'node:path';
 import type { Host, Store } from './workspace.js';
 
-export const expandHome = (p: string): string => (p === '~' || p.startsWith('~/') ? join(homedir(), p.slice(1)) : p);
+export const expandHome = (p: string): string => (p === '~' || p.startsWith('~/') || p.startsWith('~\\') ? join(homedir(), p.slice(1)) : p);
+
+/**
+ * Whether `target` is `root` or inside it, for any platform's paths (Windows: backslashes, drive letters).
+ * `api` is node:path by default; tests pass path.win32 / path.posix.
+ */
+export function insideRoot(root: string, target: string, api: Pick<typeof path, 'relative' | 'isAbsolute' | 'sep'> = path): boolean {
+  const rel = api.relative(root, target);
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + api.sep) && !api.isAbsolute(rel));
+}
 
 export function defaultRoot(arg?: string): string {
   return resolve(expandHome(arg || process.env.AMR_WORKSPACE || join(homedir(), 'AMRStudio')));
@@ -17,7 +26,7 @@ export class FsStore implements Store {
   }
   private abs(p: string): string {
     const a = resolve(this.root, p);
-    if (a !== this.root && !a.startsWith(this.root + '/')) throw new Error(`${p} is outside the workspace`);
+    if (!insideRoot(this.root, a)) throw new Error(`${p} is outside the workspace`);
     return a;
   }
   async read(p: string) { const a = this.abs(p); return existsSync(a) && statSync(a).isFile() ? new Uint8Array(readFileSync(a)) : null; }

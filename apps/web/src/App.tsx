@@ -1,7 +1,7 @@
 /** The web app shell: welcome page, header (undo, save, export, language, theme), step navigation and the screens. */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { modules } from '@amr/core';
-import { deleteProject, listProjects, loadProject, saveProject, type SavedProject } from './api';
+import { ApiError, deleteProject, listProjects, loadProject, saveProject, setAccessToken, type SavedProject } from './api';
 import { useErrorText, useT } from './i18n';
 import { CatalogTab, CompareTab } from './components/Tabs';
 import { ChassisTab } from './components/ChassisTab';
@@ -39,8 +39,13 @@ function Welcome() {
   const { open, notify, setCreating } = useStore();
   const input = useRef<HTMLInputElement>(null);
   const [saved, setSaved] = useState<SavedProject[] | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [token, setToken] = useState('');
   const [over, setOver] = useState(false);
-  const refresh = useCallback(() => listProjects().then(setSaved).catch(() => setSaved(null)), []);
+  const refresh = useCallback(() => listProjects().then((l) => { setSaved(l); setLocked(false); }).catch((e: unknown) => {
+    setSaved(null);
+    setLocked(e instanceof ApiError && e.status === 401);
+  }), []);
   useEffect(() => void refresh(), [refresh]);
   // ?model=<name> opens a stored model directly (used by the MCP server's open_in_studio)
   useEffect(() => {
@@ -71,6 +76,16 @@ function Welcome() {
           <input ref={input} type="file" accept=".cmodel,.zip" hidden data-testid="file-input" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openFile(f); e.target.value = ''; }} />
         </section>
       </div>
+      {locked && (
+        <section className="saved">
+          <h2>{t('welcome.tokenTitle')}</h2>
+          <p className="muted">{t('welcome.tokenHint')}</p>
+          <form className="connect" onSubmit={(e) => { e.preventDefault(); setAccessToken(token); setToken(''); void refresh(); }}>
+            <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} aria-label={t('welcome.token')} placeholder={t('welcome.token')} />
+            <button className="primary" type="submit" disabled={!token.trim()}>{t('welcome.tokenOk')}</button>
+          </form>
+        </section>
+      )}
       {saved && (
         <section className="saved">
           <h2>{t('welcome.saved')}</h2>

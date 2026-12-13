@@ -20,12 +20,28 @@ export interface Env {
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
   /** Secret that enables the remote MCP endpoint (/mcp). */
   AMR_MCP_TOKEN?: string;
+  /**
+   * Secret the project API (/api/v1/projects*) requires, as `Authorization: Bearer <token>`. Without it the API uses
+   * AMR_MCP_TOKEN: once remote MCP is on, the models it saves into project storage must not be open to anyone.
+   * With neither secret set the API is open (a single-user deployment behind Cloudflare Access, or a demo).
+   */
+  AMR_API_TOKEN?: string;
 }
+
+/** Constant-time comparison of a presented token with the configured one. */
+export function tokenOk(presented: string | null | undefined, expected: string): boolean {
+  if (!presented) return false;
+  const a = new TextEncoder().encode(presented), b = new TextEncoder().encode(expected);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i % a.length] ?? 0) ^ (b[i % b.length] ?? 0);
+  return diff === 0;
+}
+export const bearer = (request: Request): string | null => request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? null;
 
 /** Called after a project is stored, so other parts of the Worker can follow (the MCP workspace). */
 export type OnSaved = (name: string, bytes: Uint8Array) => Promise<void>;
 
-export const VERSION = '5.5.0';
+export const VERSION = '5.5.1';
 const PREFIX = 'cmodel:';
 const MAX_BYTES = 20 * 1024 * 1024;
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._()\-]{0,79}$/u;
@@ -43,6 +59,11 @@ export async function handleApi(request: Request, env: Env, onSaved?: OnSaved): 
 
   if (path === '/api/v1/system/version' && method === 'GET') {
     return json({ version: VERSION, runtime: 'cloudflare-worker', deployment: env.CF_VERSION_METADATA?.id ?? null });
+  }
+
+  if (path === '/api/v1/projects' || path.startsWith('/api/v1/projects/')) {
+    const required = env.AMR_API_TOKEN ?? env.AMR_MCP_TOKEN;
+    if (required && !tokenOk(bearer(request), required)) return fail(401, 'unauthorized', 'This project storage needs an access token');
   }
 
   if (path === '/api/v1/projects' && method === 'GET') {

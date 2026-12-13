@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import YAML from 'yaml';
 import { z } from 'zod';
 import {
-  applyOps, buildPerformanceOps, buses, compileSpec, diffProjects, estimateChassisPerformance, extractSpec, findModule, ifaceValue, instances, interfacesOf, links, mainTypeOf,
+  applyOps, assumedKey, buildPerformanceOps, buses, compileSpec, diffProjects, estimateChassisPerformance, extractSpec, findModule, ifaceValue, instances, interfacesOf, links, mainTypeOf,
   modules, nameOf, openCmodel, portLabel, productOf, reviewList, rows, RULES, slots, subTypeOf, validate, vendorOf, checkShape,
   type AmrSpec, type Level, type Op, type Project, type Provenance, type Source,
 } from '@amr/core';
@@ -302,7 +302,7 @@ export function createServer(ws: Workspace, opts: ServerOptions = {}): McpServer
   }, guard(async ({ items, all_assumed, all_template }: { items: string[]; all_assumed: boolean; all_template: boolean }) => {
     const c = await cur();
     const review = reviewList(c.project, c.provenance);
-    const pick = new Set(items.map((i) => i.replace(/^([^|]+)\.(struct|if|private|general)\//, '$1|$2/')));
+    const pick = new Set(items.map(assumedKey));
     let n = 0;
     for (const x of review) {
       const key = `${x.module}|${x.path}`;
@@ -311,7 +311,7 @@ export function createServer(ws: Workspace, opts: ServerOptions = {}): McpServer
         n++;
       }
     }
-    if (c.spec?.assumed) c.spec.assumed = c.spec.assumed.filter((k) => c.provenance[k.replace('.', '|')]?.source !== 'spec' && c.provenance[k]?.source !== 'spec');
+    if (c.spec?.assumed) c.spec.assumed = c.spec.assumed.filter((k) => c.provenance[assumedKey(k)]?.source !== 'spec');
     const rev = await ws.commit('confirm_values', `${n} value(s) confirmed`);
     return ok(`${n} value(s) confirmed (revision ${rev.rev})`, counts(c.project, c.provenance));
   }));

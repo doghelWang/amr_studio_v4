@@ -4,7 +4,7 @@
  *   models/<name>/<name>.cmodel     current revision
  *   models/<name>/spec.yaml         the spec it was built from (when built from one)
  *   models/<name>/provenance.json   origin of values: spec | assumed | derived | edit (absent = template)
- *   models/<name>/history/NNNN.cmodel + journal.jsonl   every revision, with the tool call that made it
+ *   models/<name>/history/NNNN.cmodel + NNNN.json + journal.jsonl   every revision (bytes, provenance, spec), with the tool call that made it
  *   models/<name>/report.md         written by save_model
  *   references/<name>.cmodel        vendor models used as module library and as bases
  *   state/current                   the open model (so a stateless host can resume it)
@@ -159,6 +159,8 @@ export class Workspace {
     const hist = await this.history(c.name);
     const rev = (hist.at(-1)?.rev ?? 0) + 1;
     await this.store.write(this.file(c.name, `history/${pad(rev)}.cmodel`), bytes);
+    // what undo needs besides the bytes: where each value came from, and the spec that built this revision
+    await this.store.write(this.file(c.name, `history/${pad(rev)}.json`), JSON.stringify({ provenance: c.provenance, spec: c.spec ?? null }));
     await this.store.write(this.file(c.name), bytes);
     await this.store.write(this.file(c.name, 'provenance.json'), JSON.stringify(c.provenance, null, 1));
     if (c.spec) await this.store.write(this.file(c.name, 'spec.yaml'), YAML.stringify(c.spec, { lineWidth: 0 }));
@@ -183,6 +185,13 @@ export class Workspace {
     const bytes = await this.store.read(this.file(c.name, `history/${pad(prev.rev)}.cmodel`));
     if (!bytes) throw new Error(`Revision ${prev.rev} is missing`);
     c.project = openCmodel(bytes, c.name);
+    // revisions written before 5.5.1 have no such file: their provenance and spec stay as they are
+    const meta = await this.store.read(this.file(c.name, `history/${pad(prev.rev)}.json`));
+    if (meta) {
+      const m = JSON.parse(dec.decode(meta)) as { provenance: Provenance; spec: AmrSpec | null };
+      c.provenance = m.provenance;
+      c.spec = m.spec ?? undefined;
+    }
     return this.commit('undo', `back to revision ${prev.rev} (${prev.tool}: ${prev.summary})`);
   }
 

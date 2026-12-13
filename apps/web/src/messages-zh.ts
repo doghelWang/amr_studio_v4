@@ -52,6 +52,7 @@ export const MSG_ZH: Record<MessageCode, string> = {
   'rule.failed': '规则无法执行：{detail}',
 
   'file.notZip': '不是 .cmodel 文件（应为 zip 压缩包）',
+  'file.tooBig': '压缩包解压后超出模型可容纳的大小（最多 {files} 个文件、{mb} MB）',
   'file.noDesc': '压缩包中缺少 {file}',
   'file.descJson': '{file} 不是有效的 JSON',
   'file.descList': '{file} 中没有 ModelFileDesc 列表',
@@ -76,6 +77,7 @@ export const MSG_ZH: Record<MessageCode, string> = {
   'edit.expectsNumber': '“{key}”需要填写数字',
   'edit.expectsInteger': '“{key}”需要填写整数',
   'edit.notNegative': '“{key}”不能为负数',
+  'edit.outOfRange': '{key}：{value} 超出范围 {min}…{max}',
   'edit.uuid': '模块 UUID 不可编辑',
   'edit.noParam': '{module} 没有参数“{path}”',
   'edit.parentMissing': '父模块必须是已存在的模块',
@@ -115,6 +117,7 @@ export const MSG_ZH: Record<MessageCode, string> = {
   'spec.needName': '要设置模块参数，请先给模块命名（组件包请用 names 为每个模块命名）',
   'spec.poseField': '未知的位姿字段（可用 {fields}、parent）',
   'spec.notConnected': '{ref} 没有连接任何设备',
+  'spec.ipsExhausted': '{prefix}.{start}…254 中已没有可用地址',
   'spec.base': '“{base}”既不是空白模型，也不是已知的参考模型（{refs}）',
 };
 

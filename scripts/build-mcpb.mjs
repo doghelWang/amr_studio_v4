@@ -1,7 +1,7 @@
 // Builds dist/amr-studio.mcpb: the MCP server bundled into one file, the web UI, the reference models, a manifest.
 //   node scripts/build-mcpb.mjs [--no-references]
 import { build } from 'esbuild';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -73,6 +73,10 @@ const manifest = {
   compatibility: { platforms: ['darwin', 'win32'], runtimes: { node: '>=20.0.0' } },
 };
 writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
-execSync(`npx --yes @anthropic-ai/mcpb@2.1.2 validate ${join(out, 'manifest.json')}`, { stdio: 'inherit' });
-execSync(`npx --yes @anthropic-ai/mcpb@2.1.2 pack ${out} ${join(root, 'dist/amr-studio.mcpb')}`, { stdio: 'inherit' });
+// paths as arguments, not a shell string: a checkout path with spaces works too
+const win = process.platform === 'win32';
+const npx = win ? 'npx.cmd' : 'npx';
+const arg = (a) => (win ? `"${a}"` : a); // Windows runs .cmd through a shell, which does not quote arguments itself
+execFileSync(npx, ['--yes', '@anthropic-ai/mcpb@2.1.2', 'validate', arg(join(out, 'manifest.json'))], { stdio: 'inherit', shell: win });
+execFileSync(npx, ['--yes', '@anthropic-ai/mcpb@2.1.2', 'pack', arg(out), arg(join(root, 'dist/amr-studio.mcpb'))], { stdio: 'inherit', shell: win });
 console.log(`dist/amr-studio.mcpb (version ${version}, ${refs.length} reference model(s))`);
