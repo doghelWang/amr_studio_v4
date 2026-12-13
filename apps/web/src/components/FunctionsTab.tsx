@@ -85,11 +85,17 @@ export function FunctionsTab() {
               const v = specOf(s, i);
               const params = (v?.params ?? []).filter((ps) => !ps.desc.includes(' (when ') || Object.prototype.hasOwnProperty.call(i.params, ps.key));
               return (
-                <div key={i.id} className={`instance${i.empty ? ' empty-inst' : ''}`}>
+                <div key={i.id} className={`instance${i.empty || i.enabled === false ? ' empty-inst' : ''}`}>
                   <div className="inst-head">
                     <b>{i.label ?? i.variant}</b> <code className="muted">{i.key}</code>
                     {i.empty && <span className="tag">{t('fn.placeholder')}</span>}
+                    {i.enabled === false && <span className="tag" title={t('fn.offHint')}>{t('fn.off')}</span>}
                     <span className="grow" />
+                    {i.enabled !== undefined && (
+                      <label className="small" title={t('fn.offHint')}>
+                        <input type="checkbox" checked={i.enabled} onChange={(e) => run({ op: 'switchFunction', id: i.id, enabled: e.target.checked }, t(e.target.checked ? 'fn.switchedOn' : 'fn.switchedOff', { name: i.variant }))} /> {t('fn.on')}
+                      </label>
+                    )}
                     {!i.empty && <button className="ghost danger" onClick={() => run({ op: 'removeFunction', id: i.id }, t('fn.removed', { name: i.variant }))}>{t('fn.remove')}</button>}
                   </div>
                   {params.length > 0 && (

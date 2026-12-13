@@ -249,9 +249,46 @@ export function buses(p: Project): { type: string; ports: Port[] }[] {
 
 /* ───────── function bindings (FuncDesc) ───────── */
 
+/*
+ * The function switch of V2.0 files. The vendor's V2.0 tool writes two fields into each function instance's choice
+ * (Message_ComboAttr) that the proto we have (V1.0) does not define; the codec keeps them as raw bytes in `$unknown`.
+ *  - field 12 = 1: on every instance the V2.0 tool writes (and on the library's choices in AbiSet). Meaning not known;
+ *    it only tells that the file uses the switch.
+ *  - field 13 = 1: the instance is switched on. Robot 10001: BUTTON_START and BUTTON_RESET both name button_reset,
+ *    only BUTTON_RESET has field 13, and the firmware created exactly that one button (button_type 2 = BUTTON_RESET).
+ * Only choices that have the switch carry field 12: AbiSet marks them (navigation, LEDs, buttons, safety IO/sensors/box,
+ * distance sensors) and FuncDesc instances of them copy it. An instance without field 12 has no switch and is always
+ * used (10001's lift actuator: no fields, and the firmware created the lifter). V1.0 files have neither field.
+ */
+export const FUNC_V2_FIELD = 12;
+export const FUNC_ON_FIELD = 13;
+
+/** The (field number → varint value) pairs among a message's kept unknown fields. */
+export function unknownVarints(msg: object | undefined): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const chunk of ((msg as { $unknown?: Uint8Array[] } | undefined)?.$unknown ?? [])) {
+    let pos = 0;
+    const varint = () => { let v = 0, s = 0, b: number; do { b = chunk[pos++]; v += (b & 0x7f) * 2 ** s; s += 7; } while (b & 0x80 && pos < chunk.length); return v; };
+    const tag = varint();
+    if ((tag & 7) === 0 && pos < chunk.length) out.set(Math.floor(tag / 8), varint());
+  }
+  return out;
+}
+/** True when a choice carries the V2.0 on/off switch (field 12). */
+export function hasFunctionSwitch(combo: object | undefined): boolean {
+  return unknownVarints(combo).get(FUNC_V2_FIELD) === 1;
+}
+/** Whether an instance is switched on; undefined when it has no switch (then it is always used). */
+export function functionSwitch(a: { combox_param?: FuncComboAttr }): boolean | undefined {
+  const f = unknownVarints(a.combox_param);
+  return f.get(FUNC_V2_FIELD) === 1 ? f.get(FUNC_ON_FIELD) === 1 : undefined;
+}
+
 export interface Binding {
   func: string; child: string; childDesc: string; attrKey: string; groupName: string;
   key: string; module: string; el: FuncAttribute;
+  /** false: the instance is switched off (V2.0 files) and the firmware does not create it. */
+  enabled: boolean;
 }
 /** References from functions to modules: FuncDesc FIXED_E attributes, whose value is a module name (a DATA_COMBOX_E choice is not one). */
 export function bindings(p: Project): Binding[] {
@@ -259,10 +296,11 @@ export function bindings(p: Project): Binding[] {
   for (const fn of p.func.function ?? []) {
     for (const ch of fn.child_function ?? []) {
       for (const a of ch.attr ?? []) {
+        const enabled = functionSwitch(a) !== false;
         const arr = (g: FuncArrayAttr | undefined) => {
           for (const el of g?.attr_params ?? []) {
             if (el.type === FuncAttrType.FIXED_E || (own(el, 'string_fix') && el.type !== FuncAttrType.DATA_COMBOX_E)) {
-              out.push({ func: fn.type, child: ch.type, childDesc: ch.desc, attrKey: a.key, groupName: g!.group_name || g!.group_key, key: el.key, module: String(valueOf(el)), el });
+              out.push({ func: fn.type, child: ch.type, childDesc: ch.desc, attrKey: a.key, groupName: g!.group_name || g!.group_key, key: el.key, module: String(valueOf(el)), el, enabled });
             }
           }
         };

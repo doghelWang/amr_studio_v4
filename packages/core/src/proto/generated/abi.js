@@ -3,6 +3,9 @@ import $protobuf from "protobufjs/minimal.js";
 
 const $Reader = $protobuf.Reader, $Writer = $protobuf.Writer, $util = $protobuf.util;
 
+/** copies kept unknown-field bytes into the output as they are */
+const $writeRaw = (val, buf, pos) => { for (let i = 0; i < val.length; ++i) buf[pos + i] = val[i]; };
+
 const $root = $protobuf.roots["amr_abi"] || ($protobuf.roots["amr_abi"] = {});
 
 export const MODEL_ABI = $root.MODEL_ABI = (() => {
@@ -65,6 +68,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             if (message.array_cmob_ele != null && message.array_cmob_ele.length)
                 for (let i = 0; i < message.array_cmob_ele.length; ++i)
                     $root.MODEL_ABI.Message_Attribute.encode(message.array_cmob_ele[i], writer.uint32(26).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -87,6 +93,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_Combox_Item();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -107,6 +114,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -217,6 +225,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             if (message.type_groups != null && message.type_groups.length)
                 for (let i = 0; i < message.type_groups.length; ++i)
                     $root.MODEL_ABI.Message_Combox_Item.encode(message.type_groups[i], writer.uint32(26).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -239,6 +250,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_Combox_Type();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -259,6 +271,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -473,6 +486,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                 writer.uint32(416).bool(message.copy_enable);
             if (message.option != null && Object.hasOwnProperty.call(message, "option"))
                 writer.uint32(424).int32(message.option);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -495,6 +511,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_Attribute();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -631,6 +648,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1080,6 +1098,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             if (message.combox_attr != null && message.combox_attr.length)
                 for (let i = 0; i < message.combox_attr.length; ++i)
                     $root.MODEL_ABI.Message_ComboAttr.encode(message.combox_attr[i], writer.uint32(90).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1102,6 +1123,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_Custom_Combox_Element();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1128,6 +1150,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1252,6 +1275,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     $root.MODEL_ABI.Message_Custom_Combox_Element.encode(message.element[i], writer.uint32(10).fork(), q + 1).ldelim();
             if (message.default_select != null && Object.hasOwnProperty.call(message, "default_select"))
                 writer.uint32(18).string(message.default_select);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1274,6 +1300,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_Custom_ComboAttr();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1290,6 +1317,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1386,6 +1414,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                 throw Error("max depth exceeded");
             if (message.source_path != null && Object.hasOwnProperty.call(message, "source_path"))
                 writer.uint32(10).string(message.source_path);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1408,6 +1439,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_Normal_Combox_Element();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1418,6 +1450,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1499,6 +1532,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             if (message.element != null && message.element.length)
                 for (let i = 0; i < message.element.length; ++i)
                     $root.MODEL_ABI.Message_Normal_Combox_Element.encode(message.element[i], writer.uint32(10).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1521,6 +1557,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_Normal_ComboAttr();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1533,6 +1570,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1652,6 +1690,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                 $root.MODEL_ABI.Message_Custom_ComboAttr.encode(message.custom_combox, writer.uint32(82).fork(), q + 1).ldelim();
             if (message.normal_combox != null && Object.hasOwnProperty.call(message, "normal_combox"))
                 $root.MODEL_ABI.Message_Normal_ComboAttr.encode(message.normal_combox, writer.uint32(90).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1674,6 +1715,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_ComboAttr();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1704,6 +1746,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1844,6 +1887,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             if (message.attr_params != null && message.attr_params.length)
                 for (let i = 0; i < message.attr_params.length; ++i)
                     $root.MODEL_ABI.Message_Attribute.encode(message.attr_params[i], writer.uint32(90).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1866,6 +1912,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_ArrayAttr();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1890,6 +1937,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2037,6 +2085,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                 $root.MODEL_ABI.Message_ArrayAttr.encode(message.array_param, writer.uint32(98).fork(), q + 1).ldelim();
             if (message.clone_enable != null && Object.hasOwnProperty.call(message, "clone_enable"))
                 writer.uint32(256).bool(message.clone_enable);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2059,6 +2110,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Message_CommonAttr();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2085,6 +2137,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2226,6 +2279,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     $root.MODEL_ABI.Message_CommonAttr.encode(message.attr[i], writer.uint32(82).fork(), q + 1).ldelim();
             if (message.clone_enable != null && Object.hasOwnProperty.call(message, "clone_enable"))
                 writer.uint32(88).bool(message.clone_enable);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2248,6 +2304,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Child_Function_Ability();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2280,6 +2337,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2408,6 +2466,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             if (message.child_function != null && message.child_function.length)
                 for (let i = 0; i < message.child_function.length; ++i)
                     $root.MODEL_ABI.Child_Function_Ability.encode(message.child_function[i], writer.uint32(82).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2430,6 +2491,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Function_Ability();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2454,6 +2516,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2566,6 +2629,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             if (message.entity != null && message.entity.length)
                 for (let i = 0; i < message.entity.length; ++i)
                     writer.uint32(90).string(message.entity[i]);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2588,6 +2654,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Component_Ability();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2604,6 +2671,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2707,6 +2775,9 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             if (message.function_ability != null && message.function_ability.length)
                 for (let i = 0; i < message.function_ability.length; ++i)
                     $root.MODEL_ABI.Function_Ability.encode(message.function_ability[i], writer.uint32(98).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2729,6 +2800,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
             }
             message = new $root.MODEL_ABI.Controller_Ability();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2751,6 +2823,7 @@ export const MODEL_ABI = $root.MODEL_ABI = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }

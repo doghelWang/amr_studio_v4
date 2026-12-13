@@ -70,7 +70,7 @@ function describe(p: Project, provenance: Provenance) {
       return { port: portLabel(pt), ...extra };
     }),
   }));
-  const fns = instances(p).filter((i) => !i.empty).map((i) => ({ id: i.id, slot: i.slot, variant: i.variant, ...(i.label ? { storedAs: i.label } : {}), params: i.params }));
+  const fns = instances(p).filter((i) => !i.empty).map((i) => ({ id: i.id, slot: i.slot, variant: i.variant, ...(i.label ? { storedAs: i.label } : {}), ...(i.enabled === false ? { enabled: false } : {}), params: i.params }));
   const prov: Record<string, number> = {};
   for (const v of Object.values(provenance)) prov[v.source] = (prov[v.source] ?? 0) + 1;
   return { summary: counts(p, provenance), modules: byType, buses: busList, functions: fns, provenance: prov };
@@ -267,14 +267,14 @@ export function createServer(ws: Workspace, opts: ServerOptions = {}): McpServer
     return ok(`Spec for ${p.name}${r.notes.length ? ` (${r.notes.length} note(s): values a template cannot hold)` : ''}`, { spec: YAML.stringify(r.spec, { lineWidth: 0 }), notes: r.notes.slice(0, 80) });
   }));
 
-  const OpSchema = z.object({ op: z.enum(['add', 'copy', 'shape', 'remove', 'rename', 'enable', 'set', 'pose', 'link', 'unlink', 'addFunction', 'setFunction', 'removeFunction']) }).passthrough();
+  const OpSchema = z.object({ op: z.enum(['add', 'copy', 'shape', 'remove', 'rename', 'enable', 'set', 'pose', 'link', 'unlink', 'addFunction', 'setFunction', 'removeFunction', 'switchFunction']) }).passthrough();
   server.registerTool('edit_model', {
     title: 'Edit model',
     description: [
       'Apply a list of edits to the open model, all or nothing. Operations:',
       '{op:"set", module, path, value} · {op:"pose", module, x,y,z,roll,pitch,yaw, parent} · {op:"shape", module, l?,w?,h?} (outline, mm) · {op:"link"|"unlink", a:"module.port", b:"module.port"}',
       '{op:"add", template, name?, names?, group?} · {op:"copy", module, name, pose?} · {op:"remove"|"enable"|"rename", module, enabled?, to?}',
-      '{op:"addFunction", slot, variant, params} · {op:"setFunction", id, params} · {op:"removeFunction", id}',
+      '{op:"addFunction", slot, variant, params, enabled?} · {op:"setFunction", id, params} · {op:"removeFunction", id} · {op:"switchFunction", id, enabled} (V2.0 files only: an instance switched off is ignored by the firmware)',
       'source: "spec" when the user stated the values, "assumed" when they are your proposal (they must then be confirmed).',
     ].join('\n'),
     inputSchema: { ops: z.array(OpSchema).min(1), source: z.enum(['spec', 'assumed']).default('spec') },
@@ -482,7 +482,7 @@ export const SPEC_SCHEMA = {
     functions: {
       type: 'array', items: {
         type: 'object', properties: {
-          slot: { type: 'string' }, variant: { type: 'string' }, params: { type: 'object' }, as: { type: 'string' }, key: { type: 'string' }, clone: { type: 'boolean' },
+          slot: { type: 'string' }, variant: { type: 'string' }, params: { type: 'object' }, as: { type: 'string' }, key: { type: 'string' }, clone: { type: 'boolean' }, enabled: { type: 'boolean' },
           id: { type: 'string', description: 'existing instance to change / remove' }, remove: { type: 'boolean' },
         },
       },

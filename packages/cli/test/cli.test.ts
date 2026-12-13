@@ -23,11 +23,15 @@ describe('amr CLI', () => {
     expect(text).toMatch(/if\/ETH_1\/param\/ip\s+= 192\.168\.1\.111/);
   });
   it('check exits 1 on errors and 0 on a clean model', () => {
-    const bad = cli('check', 'fixtures/diff-2lidar.cmodel');
+    // two drives with node ID 1 on one CANopen bus
+    const broken = join(mkdtempSync(join(tmpdir(), 'amr-')), 'clash.cmodel');
+    expect(cli('set', 'fixtures/diff-2lidar.cmodel', 'driver-right', 'if/CAN_1/param/nodeId', '1', '-o', broken).code).toBe(0);
+    const bad = cli('check', broken);
     expect(bad.code).toBe(1);
     expect(bad.text).toContain('can.nodeId');
     expect(cli('check', 'fixtures/mq-q3.cmodel', '--level', 'error').code).toBe(0);
-    const j = JSON.parse(cli('check', 'fixtures/diff-2lidar.cmodel', '--json').text);
+    expect(cli('check', 'fixtures/diff-2lidar.cmodel', '--level', 'error').code).toBe(0);
+    const j = JSON.parse(cli('check', broken, '--json').text);
     expect(j.errors).toBe(1);
   });
   it('diff reports differences', () => {

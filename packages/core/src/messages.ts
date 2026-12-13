@@ -28,12 +28,15 @@ export const MESSAGES = {
   'link.reciprocal': '{a} ↔ {b} is recorded on one end only',
   'link.type': '{a} ({typeA}) is linked to {b} ({typeB})',
   'can.nodeId': 'Node ID {id} is used by {ports} on the same CANopen bus',
+  'can.controllerNodeId': '{port} has node ID {id}, the same as {ports}. The firmware configures only the devices\' node IDs, so this works; a distinct ID (the vendor\'s modelset uses 127) avoids confusion',
   'can.terminator': '{n} of {total} nodes have a terminator ({ports}); only the two bus ends should',
   'bus.settings': '{key} differs: {a} = {va}, {b} = {vb}',
   'net.ip': 'IP {ip} is used by {ports}',
   'net.controllerIp': '{port} has devices attached but no IP address',
   'vehicle.controller': 'No main controller in the model',
   'vehicle.battery': 'No battery in the model',
+  'func.switchedOff': '{child} instance {key} names {module} but is switched off: the firmware ignores it',
+  'file.unknownFields': '{file} holds fields this version does not know ({fields}); they are kept unchanged',
   'vehicle.estop': 'No emergency-stop button is bound in the safety function',
   'func.binding': '{child}: "{key}" refers to "{module}", which is not in the model',
   'func.slotType': '{child}: {detail}',
@@ -111,6 +114,7 @@ export const MESSAGES = {
   'fn.notLibrary': 'variant {variant} not in library',
   'fn.refMissing': '"{name}" is not a module of this model',
   'fn.refType': '"{name}" is {kind}; this parameter accepts {accepts}',
+  'fn.noSwitch': 'Instance "{id}" has no on/off switch and is always used (only some choices in files from the V2.0 vendor tool have one)',
 
   // ── specs ──
   'spec.at': '{at}: {detail}',

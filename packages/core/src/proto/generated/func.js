@@ -3,6 +3,9 @@ import $protobuf from "protobufjs/minimal.js";
 
 const $Reader = $protobuf.Reader, $Writer = $protobuf.Writer, $util = $protobuf.util;
 
+/** copies kept unknown-field bytes into the output as they are */
+const $writeRaw = (val, buf, pos) => { for (let i = 0; i < val.length; ++i) buf[pos + i] = val[i]; };
+
 const $root = $protobuf.roots["amr_func"] || ($protobuf.roots["amr_func"] = {});
 
 export const MODEL_DES = $root.MODEL_DES = (() => {
@@ -65,6 +68,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             if (message.array_cmob_ele != null && message.array_cmob_ele.length)
                 for (let i = 0; i < message.array_cmob_ele.length; ++i)
                     $root.MODEL_DES.Message_Attribute.encode(message.array_cmob_ele[i], writer.uint32(26).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -87,6 +93,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Message_Combox_Item();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -107,6 +114,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -217,6 +225,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             if (message.type_groups != null && message.type_groups.length)
                 for (let i = 0; i < message.type_groups.length; ++i)
                     $root.MODEL_DES.Message_Combox_Item.encode(message.type_groups[i], writer.uint32(26).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -239,6 +250,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Message_Combox_Type();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -259,6 +271,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -412,6 +425,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                 $root.MODEL_DES.Message_Combox_Type.encode(message.combo_type, writer.uint32(186).fork(), q + 1).ldelim();
             if (message.unit != null && Object.hasOwnProperty.call(message, "unit"))
                 writer.uint32(402).string(message.unit);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -434,6 +450,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Message_Attribute();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -502,6 +519,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -783,6 +801,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             if (message.combox_attr != null && message.combox_attr.length)
                 for (let i = 0; i < message.combox_attr.length; ++i)
                     $root.MODEL_DES.Message_ComboAttr.encode(message.combox_attr[i], writer.uint32(90).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -805,6 +826,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Message_ComboAttr();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -835,6 +857,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -970,6 +993,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             if (message.attr_params != null && message.attr_params.length)
                 for (let i = 0; i < message.attr_params.length; ++i)
                     $root.MODEL_DES.Message_Attribute.encode(message.attr_params[i], writer.uint32(90).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -992,6 +1018,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Message_ArrayAttr();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1016,6 +1043,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1163,6 +1191,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                 $root.MODEL_DES.Message_ArrayAttr.encode(message.array_param, writer.uint32(98).fork(), q + 1).ldelim();
             if (message.clone_enable != null && Object.hasOwnProperty.call(message, "clone_enable"))
                 writer.uint32(256).bool(message.clone_enable);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1185,6 +1216,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Message_CommonAttr();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1211,6 +1243,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1346,6 +1379,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             if (message.attr != null && message.attr.length)
                 for (let i = 0; i < message.attr.length; ++i)
                     $root.MODEL_DES.Message_CommonAttr.encode(message.attr[i], writer.uint32(82).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1368,6 +1404,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Robot_Child_Function();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1392,6 +1429,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1507,6 +1545,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             if (message.child_function != null && message.child_function.length)
                 for (let i = 0; i < message.child_function.length; ++i)
                     $root.MODEL_DES.Robot_Child_Function.encode(message.child_function[i], writer.uint32(90).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1529,6 +1570,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Robot_Function();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1549,6 +1591,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1656,6 +1699,9 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             if (message["function"] != null && message["function"].length)
                 for (let i = 0; i < message["function"].length; ++i)
                     $root.MODEL_DES.Robot_Function.encode(message["function"][i], writer.uint32(98).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1678,6 +1724,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
             }
             message = new $root.MODEL_DES.Robot_Description();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1694,6 +1741,7 @@ export const MODEL_DES = $root.MODEL_DES = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }

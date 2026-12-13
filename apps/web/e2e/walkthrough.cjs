@@ -73,10 +73,10 @@ const step = async (name, fn) => {
       await page.getByTestId('file-input').setInputFiles(FIX('diff-2lidar.cmodel'));
       await page.locator('.bar').waitFor();
       assert.match(await page.locator('.bar').innerText(), /22 modules/);
-      assert.match(await counts(), /1 error 2 warnings/);
+      assert.match(await counts(), /0 errors 2 warnings/);
       await page.locator('.overview .facts').waitFor();
       assert.ok((await page.locator('.bars li').count()) > 4);
-      assert.equal(await page.locator('.overview .findings li').count(), 3);
+      assert.equal(await page.locator('.overview .findings li').count(), 2);
       await shot('02-overview');
     });
     await step('module tree and search on the Modules screen', async () => {
@@ -100,9 +100,9 @@ const step = async (name, fn) => {
     });
     await step('fix lidar yaw → heading warning clears', async () => {
       await setField('struct/locCoordYAW', 45);
-      assert.match(await counts(), /1 error 1 warning/);
+      assert.match(await counts(), /0 errors 1 warning/);
     });
-    await step('fix duplicate CAN node ID → error clears', async () => {
+    await step("give driver-left its own CAN node ID (it shared the controller's: a note, the firmware does not use the controller's)", async () => {
       await page.locator('.tree .item', { hasText: 'driver-left' }).click();
       await page.locator('.props h2', { hasText: 'driver-left' }).waitFor();
       await setField('if/CAN_1/param/nodeId', 3);

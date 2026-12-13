@@ -4,7 +4,7 @@
  */
 import { restore, snapshot, type Project } from '../codec/cmodel';
 import type { Catalog } from '../catalog/index';
-import { addFunction, removeFunction, setFunctionParam } from '../functions/index';
+import { addFunction, removeFunction, setFunctionEnabled, setFunctionParam } from '../functions/index';
 import { addTemplate, assertNameFree, EditError, link, setShape, removeModule, renameModule, setAttr, setDisabled, unlink } from './edit';
 import { findModule, interfacesOf, nameOf, poseOf, uuidOf, type ModuleRef, type Scalar } from './view';
 import { messageOf, type Message } from '../messages';
@@ -22,7 +22,8 @@ export type Op =
   | { op: 'pose'; module: string; x?: number; y?: number; z?: number; roll?: number; pitch?: number; yaw?: number; parent?: string }
   | { op: 'link'; a: string; b: string }
   | { op: 'unlink'; a: string; b: string }
-  | { op: 'addFunction'; slot: string; variant: string; params?: Record<string, Scalar>; label?: string; key?: string; clone?: boolean; keep?: Set<string> }
+  | { op: 'addFunction'; slot: string; variant: string; params?: Record<string, Scalar>; label?: string; key?: string; clone?: boolean; keep?: Set<string>; enabled?: boolean }
+  | { op: 'switchFunction'; id: string; enabled: boolean }
   | { op: 'setFunction'; id: string; params: Record<string, Scalar> }
   | { op: 'removeFunction'; id: string };
 
@@ -121,7 +122,10 @@ function applyOne(p: Project, op: Op, catalog: Catalog | undefined, r: BatchResu
       unlink(p, portUuid(p, op.a), portUuid(p, op.b));
       return;
     case 'addFunction':
-      r.functions.push(addFunction(p, op.slot, op.variant, op.params ?? {}, { label: op.label, key: op.key, clone: op.clone, keep: op.keep }));
+      r.functions.push(addFunction(p, op.slot, op.variant, op.params ?? {}, { label: op.label, key: op.key, clone: op.clone, keep: op.keep, enabled: op.enabled }));
+      return;
+    case 'switchFunction':
+      setFunctionEnabled(p, op.id, op.enabled);
       return;
     case 'setFunction':
       for (const [k, v] of Object.entries(op.params)) setFunctionParam(p, op.id, k, v);

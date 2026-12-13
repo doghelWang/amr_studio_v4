@@ -42,6 +42,8 @@ export interface SpecFunction {
   key?: string;
   /** Clone flag to store when it differs from the library. */
   clone?: boolean;
+  /** For choices with the V2.0 on/off switch: false writes the instance switched off (the firmware ignores it). */
+  enabled?: boolean;
   remove?: boolean;
   params?: Record<string, Scalar>;
 }
@@ -145,8 +147,10 @@ function plan(spec: AmrSpec): { op: Op; at: string; source: Source }[] {
   (spec.functions ?? []).forEach((f, i) => {
     const at = `functions[${i}]`;
     if (f.id && f.remove) out.push({ op: { op: 'removeFunction', id: f.id }, at, source: 'spec' });
-    else if (f.id) out.push({ op: { op: 'setFunction', id: f.id, params: f.params ?? {} }, at, source: 'spec' });
-    else out.push({ op: { op: 'addFunction', slot: f.slot!, variant: f.variant!, params: f.params ?? {}, label: f.as, key: f.key, clone: f.clone }, at, source: 'spec' });
+    else if (f.id) {
+      if (f.params || f.enabled === undefined) out.push({ op: { op: 'setFunction', id: f.id, params: f.params ?? {} }, at, source: 'spec' });
+      if (f.enabled !== undefined) out.push({ op: { op: 'switchFunction', id: f.id, enabled: f.enabled }, at, source: 'spec' });
+    } else out.push({ op: { op: 'addFunction', slot: f.slot!, variant: f.variant!, params: f.params ?? {}, label: f.as, key: f.key, clone: f.clone, enabled: f.enabled }, at, source: 'spec' });
   });
   (spec.edits ?? []).forEach((op, i) => out.push({ op, at: `edits[${i}]`, source: 'edit' }));
   return out;
@@ -371,6 +375,7 @@ export function extractSpec(p: Project, catalog: Catalog, opts: ExtractOptions =
     spec.functions!.push({
       slot: i.slot, variant: i.variant, ...(i.label ? { as: i.label } : {}), ...(Object.keys(params).length ? { params } : {}),
       ...(opts.reference ? { key: i.key } : {}), ...(i.clone !== libClone ? { clone: i.clone } : {}),
+      ...(i.enabled === false ? { enabled: false } : {}),
     });
   }
   return { spec, notes };

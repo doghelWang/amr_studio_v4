@@ -3,6 +3,9 @@ import $protobuf from "protobufjs/minimal.js";
 
 const $Reader = $protobuf.Reader, $Writer = $protobuf.Writer, $util = $protobuf.util;
 
+/** copies kept unknown-field bytes into the output as they are */
+const $writeRaw = (val, buf, pos) => { for (let i = 0; i < val.length; ++i) buf[pos + i] = val[i]; };
+
 const $root = $protobuf.roots["amr_comp"] || ($protobuf.roots["amr_comp"] = {});
 
 export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
@@ -58,6 +61,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             if (message.array_cmob_ele != null && message.array_cmob_ele.length)
                 for (let i = 0; i < message.array_cmob_ele.length; ++i)
                     $root.AMR_MODEL_NSP.Message_Base_Element.encode(message.array_cmob_ele[i], writer.uint32(26).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -80,6 +86,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Combox_Item();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -100,6 +107,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -210,6 +218,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             if (message.type_groups != null && message.type_groups.length)
                 for (let i = 0; i < message.type_groups.length; ++i)
                     $root.AMR_MODEL_NSP.Message_Combox_Item.encode(message.type_groups[i], writer.uint32(26).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -232,6 +243,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Combox_Type();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -252,6 +264,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -472,6 +485,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             if (message.fixed_source != null && message.fixed_source.length)
                 for (let i = 0; i < message.fixed_source.length; ++i)
                     writer.uint32(458).string(message.fixed_source[i]);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -494,6 +510,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Base_Element();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -638,6 +655,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1083,6 +1101,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     $root.AMR_MODEL_NSP.Message_Base_Element.encode(message.array_base_ele[i], writer.uint32(26).fork(), q + 1).ldelim();
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(32).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1105,6 +1126,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Base_Group_Element();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1129,6 +1151,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1247,6 +1270,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                 writer.uint32(8).uint32(message.diameter);
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(32).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1269,6 +1295,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Sphere();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1283,6 +1310,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1377,6 +1405,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                 writer.uint32(24).uint32(message.size_height);
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(32).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1399,6 +1430,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_BOX();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1421,6 +1453,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1522,6 +1555,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                 writer.uint32(16).uint32(message.height);
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(24).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1544,6 +1580,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_CYLINDER();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1562,6 +1599,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1671,6 +1709,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                 $root.AMR_MODEL_NSP.Message_BOX.encode(message.box, writer.uint32(90).fork(), q + 1).ldelim();
             if (message.cylinder != null && Object.hasOwnProperty.call(message, "cylinder"))
                 $root.AMR_MODEL_NSP.Message_CYLINDER.encode(message.cylinder, writer.uint32(98).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1693,6 +1734,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Module_Shape();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1719,6 +1761,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -1893,6 +1936,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             if (message.extend_params != null && message.extend_params.length)
                 for (let i = 0; i < message.extend_params.length; ++i)
                     $root.AMR_MODEL_NSP.Message_Base_Element.encode(message.extend_params[i], writer.uint32(162).fork(), q + 1).ldelim();
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -1915,6 +1961,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Module_General_Attribute();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -1979,6 +2026,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2182,6 +2230,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     $root.AMR_MODEL_NSP.Message_Base_Group_Element.encode(message.segmented_limits_params[i], writer.uint32(18).fork(), q + 1).ldelim();
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(24).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2204,6 +2255,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Struct_Param();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2226,6 +2278,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2344,6 +2397,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     $root.AMR_MODEL_NSP.Message_Base_Group_Element.encode(message.private_attrs[i], writer.uint32(10).fork(), q + 1).ldelim();
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(16).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2366,6 +2422,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Module_Private_Attribute();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2382,6 +2439,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2487,6 +2545,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                 writer.uint32(24).int32(message.bus_interface_nums);
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(32).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2509,6 +2570,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Bus_Interface_Element();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2531,6 +2593,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2631,6 +2694,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     $root.AMR_MODEL_NSP.Message_Bus_Interface_Element.encode(message.bus_interface_ability[i], writer.uint32(10).fork(), q + 1).ldelim();
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(16).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2653,6 +2719,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Interface_Ability();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2669,6 +2736,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2770,6 +2838,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     $root.AMR_MODEL_NSP.Message_Base_Element.encode(message.interface_params_array[i], writer.uint32(10).fork(), q + 1).ldelim();
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(16).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2792,6 +2863,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Interface_Attribute();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -2808,6 +2880,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -2935,6 +3008,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                 $root.AMR_MODEL_NSP.Message_Interface_Attribute.encode(message.interface_params, writer.uint32(74).fork(), q + 1).ldelim();
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(80).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -2957,6 +3033,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Interface_Param_Group();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -3007,6 +3084,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -3170,6 +3248,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                 writer.uint32(29).float(message.node_pos_y);
             if (message.bool_deprecated != null && Object.hasOwnProperty.call(message, "bool_deprecated"))
                 writer.uint32(32).bool(message.bool_deprecated);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -3192,6 +3273,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Interface_Param();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -3216,6 +3298,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -3341,6 +3424,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                 writer.uint32(48).bool(message.bool_deprecated);
             if (message.bool_disable != null && Object.hasOwnProperty.call(message, "bool_disable"))
                 writer.uint32(56).bool(message.bool_disable);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -3363,6 +3449,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Module_Componets();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -3397,6 +3484,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }
@@ -3541,6 +3629,9 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     $root.AMR_MODEL_NSP.Message_Module_Info.encode(message.more_module_info[i], writer.uint32(42).fork(), q + 1).ldelim();
             if (message.model_version != null && Object.hasOwnProperty.call(message, "model_version"))
                 writer.uint32(50).string(message.model_version);
+            if (message.$unknown != null)
+                for (let i = 0; i < message.$unknown.length; ++i)
+                    writer._push($writeRaw, message.$unknown[i].length, message.$unknown[i]);
             return writer;
         };
 
@@ -3563,6 +3654,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
             }
             message = new $root.AMR_MODEL_NSP.Message_Module_Info();
             while (reader.pos < end) {
+                const $at = reader.pos;
                 let tag = reader.uint32();
                 if (tag === error)
                     break;
@@ -3597,6 +3689,7 @@ export const AMR_MODEL_NSP = $root.AMR_MODEL_NSP = (() => {
                     }
                 default:
                     reader.skipType(tag & 7, long);
+                    (message.$unknown || (message.$unknown = [])).push(Uint8Array.prototype.slice.call(reader.buf, $at, reader.pos));
                     break;
                 }
             }

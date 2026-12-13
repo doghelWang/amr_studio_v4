@@ -72,9 +72,9 @@ describe('P1 acceptance: fix the two-lidar model through the tools', () => {
   it('imports, finds the problems, fixes them, undoes and redoes, saves', async () => {
     const [msg, c] = await call('open_model', { model: src, as: 'two-lidar' });
     expect(msg).toContain('imported');
-    expect([c.errors, c.warnings]).toEqual([1, 2]);
+    expect([c.errors, c.warnings]).toEqual([0, 2]);
     const [, findings] = await call('validate');
-    expect(findings.map((f: { rule: string }) => f.rule).sort()).toEqual(['can.nodeId', 'lidar.forward', 'lidar.heading']);
+    expect(findings.map((f: { rule: string }) => f.rule).sort()).toEqual(['lidar.forward', 'lidar.heading']);
 
     const [, d] = await call('describe_model');
     const obstacle = d.functions.find((f: { variant: string; params: Record<string, string> }) => f.variant === 'SAFETY_OBS_LASER' && f.params.relatedSafetyLaser === 'laser-C200');
@@ -95,7 +95,7 @@ describe('P1 acceptance: fix the two-lidar model through the tools', () => {
 
     const [u, undone] = await call('undo');
     expect(u).toContain('back to revision');
-    expect(undone.errors).toBe(1);
+    expect([undone.errors, undone.warnings]).toEqual([0, 2]); // back to the original: the two lidar warnings
     await call('undo'); // the undo itself was a revision: undoing it returns to the fixed state
     const [, again] = await call('validate');
     expect(again).toEqual([]);

@@ -9,7 +9,10 @@
 import { touch, type Project } from '../codec/cmodel';
 import { FuncCommonAttrType, FuncFunctionType, FuncChildType, toPlain } from '../proto/index';
 import type { ChildFunction, FuncAttribute, FuncComboAttr, RobotFunction } from '../proto/types';
-import { mainTypeOf, modules, nameOf, subTypeOf, valueField, valueOf, type Scalar } from '../model/view';
+import {
+  FUNC_ON_FIELD, FUNC_V2_FIELD, functionSwitch, hasFunctionSwitch, mainTypeOf, modules, nameOf, subTypeOf, unknownVarints, valueField, valueOf,
+  type Scalar,
+} from '../model/view';
 import { EditError, setElementValue } from '../model/edit';
 import type { Message } from '../messages';
 
@@ -29,6 +32,12 @@ interface AbiChild { type: string; desc?: string; key?: string; attr?: AbiCommon
 interface AbiFunction { type: string; desc?: string; child_function?: AbiChild[] }
 
 const VALUE_KEYS = ['string_value', 'bool_value', 'int32_value', 'uint32_value', 'int64_value', 'uint64_value', 'float_value', 'double_value', 'bytes_value', 'string_fix', 'combo_type'];
+
+/** The library's choice as decoded (with its kept unknown fields), which the plain form above leaves out. */
+function rawAbiCombo(p: Project, func: string, child: string, key: string): object | undefined {
+  const lib = (p.abi as { function_ability?: { type: string; child_function?: { type: string; attr?: { key: string; combox_param?: object }[] }[] }[] }).function_ability ?? [];
+  return lib.find((f) => f.type === func)?.child_function?.find((c) => c.type === child)?.attr?.find((a) => a.key === key)?.combox_param;
+}
 
 function abiFunctions(p: Project): AbiFunction[] {
   return ((toPlain('abi', p.abi) as { function_ability?: AbiFunction[] }).function_ability ?? []);
@@ -114,6 +123,8 @@ export interface Instance {
   empty: boolean;
   /** The instance's clone flag as stored. */
   clone: boolean;
+  /** Instances with the V2.0 switch: whether it is on (the firmware ignores it when off). Absent: no switch, always used. */
+  enabled?: boolean;
 }
 
 function flatParams(c: FuncComboAttr | undefined, out: Record<string, Scalar>): void {
@@ -142,6 +153,7 @@ export function instances(p: Project): Instance[] {
           id: a.key,
           slot: slotId(fn.type, ch.type, def?.key ?? a.key, abiCh?.attr?.length ?? 1), func: fn.type, child: ch.type, key: a.key,
           variant, label: variant !== stored ? stored : undefined, params, empty: Object.keys(params).length === 0, clone: !!a.clone_enable,
+          ...(functionSwitch(a) !== undefined ? { enabled: functionSwitch(a) } : {}),
         });
       }
     }
@@ -260,6 +272,32 @@ export interface AddFunctionOptions {
   keep?: Set<string>;
   /** Override the library's clone flag (the vendor tool writes false on some instances). */
   clone?: boolean;
+  /** For choices with the V2.0 switch: write the instance switched off (default: on). Ignored where there is no switch. */
+  enabled?: boolean;
+}
+
+/** One kept unknown field holding a varint: the bytes the vendor tool writes (field 12 = 1 is 0x60 0x01). */
+function varintField(field: number, value: number): Uint8Array {
+  const out: number[] = [];
+  for (let v = field * 8; ; v = Math.floor(v / 128)) { if (v < 128) { out.push(v); break; } out.push((v & 0x7f) | 0x80); }
+  for (let v = value; ; v = Math.floor(v / 128)) { if (v < 128) { out.push(v); break; } out.push((v & 0x7f) | 0x80); }
+  return new Uint8Array(out);
+}
+/** Write the V2.0 switch fields onto an instance's choice, as the vendor tool does: field 12, then field 13 when on. */
+function writeSwitch(combo: FuncComboAttr, on: boolean): void {
+  const keep = ((combo as { $unknown?: Uint8Array[] }).$unknown ?? []).filter((c) => {
+    const f = [...unknownVarints({ $unknown: [c] }).keys()][0];
+    return f !== FUNC_V2_FIELD && f !== FUNC_ON_FIELD;
+  });
+  (combo as { $unknown?: Uint8Array[] }).$unknown = [...keep, varintField(FUNC_V2_FIELD, 1), ...(on ? [varintField(FUNC_ON_FIELD, 1)] : [])];
+}
+
+/** Switch a function instance on or off. Only instances with the V2.0 switch have one; the others are always used. */
+export function setFunctionEnabled(p: Project, id: string, on: boolean): void {
+  const { attr } = locate(p, id);
+  if (!attr.combox_param || !hasFunctionSwitch(attr.combox_param)) throw new EditError('fn.noSwitch', { id });
+  writeSwitch(attr.combox_param, on);
+  touch(p, 'func');
 }
 
 /**
@@ -269,6 +307,7 @@ export interface AddFunctionOptions {
  */
 export function addFunction(p: Project, slot: string, variant: string, params: Record<string, Scalar> = {}, opts: AddFunctionOptions = {}): string {
   const { fn, ch, def: proto } = findSlot(p, slot, variant);
+  const switched = hasFunctionSwitch(rawAbiCombo(p, fn.type, ch.type, proto.key));
   const target = ensureChild(p, fn, ch);
   const fnMsg = p.func.function.find((f) => f.type === fn.type)!;
   const existing = new Set(instances(p).map((i) => i.key));
@@ -299,7 +338,12 @@ export function addFunction(p: Project, slot: string, variant: string, params: R
     flatParams(a.combox_param, flat);
     return a.combox_param && Object.keys(flat).length === 0;
   });
-  if (!proto.clone_enable && mine.length - placeholders.length > 0) throw new EditError('fn.single', { slot });
+  // Without clone_enable a slot holds one instance. Choices with the V2.0 switch are the exception: the V2.0 tool writes
+  // one instance per variant and switches them on and off (robot 10001: navigation clone_enable false, four instances
+  // SLAM/INERTANCE/CODE/VSLAM), so there only a second instance of the same variant is refused.
+  const real = mine.filter((a) => !placeholders.includes(a));
+  const taken = switched ? real.filter((a) => (a.combox_param?.key ?? '') === (opts.label ?? variant)) : real;
+  if (!proto.clone_enable && taken.length > 0) throw new EditError('fn.single', { slot });
   // replace placeholders when a real variant is added
   const isEmpty = !(common.combox_param as { array_attr: { attr_params: unknown[] }[]; combox_attr: unknown[] } | undefined) ||
     ((common.combox_param as { array_attr: { attr_params: unknown[] }[] }).array_attr.every((a) => a.attr_params.length === 0) && (common.combox_param as { combox_attr: unknown[] }).combox_attr.length === 0);
@@ -320,6 +364,8 @@ export function addFunction(p: Project, slot: string, variant: string, params: R
   // proto3 writes an explicitly set false; the vendor tool leaves it out, so do the same
   if (!common.clone_enable) delete common.clone_enable;
   const msg = FuncCommonAttrType.fromObject(common) as unknown as ChildFunction['attr'][number];
+  // the library's choice has the V2.0 switch: without its fields the firmware would ignore the new instance
+  if (switched && msg.combox_param) writeSwitch(msg.combox_param, opts.enabled !== false);
   const after = target.attr.findIndex((a) => rank(a) > order.indexOf(proto.key));
   target.attr.splice(after < 0 ? target.attr.length : after, 0, msg);
   touch(p, 'func');
@@ -418,7 +464,8 @@ export function removeFunction(p: Project, key: string): void {
   const left = ch.attr.filter((a) => defOf(abiCh, a.key, a.combox_param?.comb_name) === def);
   if (def && left.length === 0) {
     const empty = def.combox_param?.custom_combox?.element?.find((e) => paramsOf(e).length === 0);
-    if (empty) addFunction(p, slotId(fn.type, ch.type, def.key, abiCh?.attr?.length ?? 1), empty.key, {}, { key: def.key });
+    // the placeholder configures nothing; in a V2.0 file it is written switched off so the firmware creates nothing
+    if (empty) addFunction(p, slotId(fn.type, ch.type, def.key, abiCh?.attr?.length ?? 1), empty.key, {}, { key: def.key, enabled: false });
   }
 }
 

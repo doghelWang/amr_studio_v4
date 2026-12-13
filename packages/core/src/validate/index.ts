@@ -41,6 +41,40 @@ export const RULES: Rule[] = [
     check: ({ p }) => p.loadMessages.map((m) => say(m.code, m.vars)),
   },
   {
+    // fields the vendor tool wrote that proto/*.proto does not define: kept byte for byte, but not understood
+    // (the V2.0 function switch, Message_ComboAttr #12/#13, is understood and not listed)
+    id: 'file.unknownFields', level: 'info', scope: 'file', title: 'Every field in the model files is known',
+    check: ({ p }) => {
+      const out: Out = [];
+      for (const kind of ['comp', 'func', 'abi'] as const) {
+        const counts = new Map<string, number>();
+        const walk = (v: unknown): void => {
+          if (!v || typeof v !== 'object' || ArrayBuffer.isView(v)) return;
+          if (Array.isArray(v)) { v.forEach(walk); return; }
+          const unknown = (v as { $unknown?: Uint8Array[] }).$unknown;
+          if (unknown) {
+            // the type name from the generated class (stable under minification, unlike constructor.name)
+            const ctor = (v as object).constructor as { getTypeUrl?: (prefix: string) => string };
+            const type = ctor.getTypeUrl ? ctor.getTypeUrl('').replace(/^\/[^.]*\./, '') : '?';
+            const switchFields = type === 'Message_ComboAttr' && kind !== 'comp';
+            for (const chunk of unknown) {
+              let tag = 0, sh = 0, i = 0, b: number;
+              do { b = chunk[i++]; tag += (b & 0x7f) * 2 ** sh; sh += 7; } while (b & 0x80 && i < chunk.length);
+              const field = Math.floor(tag / 8);
+              if (switchFields && (field === 12 || field === 13)) continue;
+              const k = `${type} #${field}`;
+              counts.set(k, (counts.get(k) ?? 0) + 1);
+            }
+          }
+          for (const [k, x] of Object.entries(v)) if (k !== '$unknown') walk(x);
+        };
+        walk(p[kind]);
+        if (counts.size) out.push(say('file.unknownFields', { file: p.files[kind] ?? kind, fields: [...counts].map(([k, n]) => `${k} ×${n}`).join(', ') }));
+      }
+      return out;
+    },
+  },
+  {
     id: 'file.empty', level: 'info', scope: 'file', title: 'Model contains modules',
     check: ({ mods }) => (mods.length ? [] : [say('file.empty')]),
   },
@@ -217,8 +251,30 @@ export const RULES: Rule[] = [
           if (id === undefined || id === '') continue;
           byId.set(Number(id), [...(byId.get(Number(id)) ?? []), pt]);
         }
-        for (const [id, ports] of byId) if (ports.length > 1) {
-          out.push({ module: nameOf(ports[0].module.comp), path: `if/${ports[0].iface.key}/param/nodeId`, ...say('can.nodeId', { id, ports: ports.map(portLabel).join(', ') }) });
+        for (const [id, all] of byId) {
+          // the controller's own port is checked by can.controllerNodeId: the firmware does not use its node ID
+          const ports = all.filter((pt) => mainTypeOf(pt.module.comp) !== 'mainCPU');
+          if (ports.length > 1) out.push({ module: nameOf(ports[0].module.comp), path: `if/${ports[0].iface.key}/param/nodeId`, ...say('can.nodeId', { id, ports: ports.map(portLabel).join(', ') }) });
+        }
+      }
+      return out;
+    },
+  },
+  {
+    // Robots 10001/10003 (controller CAN_2 = 1, driver-L = 1): at boot the firmware configures the bus from the devices
+    // only (IO module 110, drives 1, 2, 3); the controller's node ID is never used and drive 1 stayed online.
+    // Vendor models give the controller 1 (mq-q3) or 127 (modelset), so a clash is worth a note, not an error.
+    id: 'can.controllerNodeId', level: 'info', scope: 'topology', title: "The controller's own CANopen node ID differs from its devices'",
+    check: ({ p }) => {
+      const out: Out = [];
+      const canopen = (pt: Port) => /CANOPEN/i.test(String(ifaceValue(pt.iface, 'protocol') ?? ''));
+      for (const bus of buses(p).filter((b) => b.type === 'CAN')) {
+        const ports = bus.ports.filter(canopen);
+        for (const c of ports.filter((pt) => mainTypeOf(pt.module.comp) === 'mainCPU')) {
+          const id = ifaceValue(c.iface, 'nodeId');
+          if (id === undefined || id === '') continue;
+          const same = ports.filter((pt) => pt !== c && mainTypeOf(pt.module.comp) !== 'mainCPU' && Number(ifaceValue(pt.iface, 'nodeId')) === Number(id));
+          if (same.length) out.push({ module: nameOf(c.module.comp), path: `if/${c.iface.key}/param/nodeId`, ...say('can.controllerNodeId', { id: Number(id), port: portLabel(c), ports: same.map(portLabel).join(', ') }) });
         }
       }
       return out;
@@ -289,7 +345,7 @@ export const RULES: Rule[] = [
   },
   {
     id: 'vehicle.estop', level: 'warning', scope: 'vehicle', title: 'An emergency stop is bound to the safety function',
-    check: ({ p, mods }) => (mods.length && !bindings(p).some((b) => /emc|emerg|estop/i.test(b.key) && b.module && b.module !== 'NONE') ? [say('vehicle.estop')] : []),
+    check: ({ p, mods }) => (mods.length && !bindings(p).some((b) => b.enabled && /emc|emerg|estop/i.test(b.key) && b.module && b.module !== 'NONE') ? [say('vehicle.estop')] : []),
   },
   {
     id: 'func.binding', level: 'error', scope: 'vehicle', title: 'Function bindings point at existing modules',
@@ -298,6 +354,16 @@ export const RULES: Rule[] = [
       const names = new Set(mods.map((m) => nameOf(m.comp)));
       return bindings(p).filter((b) => b.module && b.module !== 'NONE' && !names.has(b.module))
         .map((b) => ({ path: `${b.func}/${b.child}/${b.key}`, ...say('func.binding', { child: b.childDesc || b.child, key: b.key, module: b.module }) }));
+    },
+  },
+  {
+    // V2.0 files switch instances on and off; a switched-off instance that names a module is easy to mistake for a used one
+    id: 'func.switchedOff', level: 'info', scope: 'vehicle', title: 'Function instances that name a module are switched on',
+    check: ({ p }) => {
+      const seen = new Set<string>();
+      return bindings(p).filter((b) => !b.enabled && b.module && b.module !== 'NONE' && b.module !== 'FIXED_RELATED_NONE')
+        .filter((b) => { const k = `${b.func}/${b.child}/${b.attrKey}/${b.module}`; return !seen.has(k) && !!seen.add(k); })
+        .map((b) => ({ module: b.module, path: `${b.func}/${b.child}/${b.attrKey}`, ...say('func.switchedOff', { child: b.childDesc || b.child, key: b.attrKey, module: b.module }) }));
     },
   },
   {
@@ -412,7 +478,7 @@ export const RULES: Rule[] = [
   {
     id: 'lidar.forward', level: 'warning', scope: 'vehicle', title: 'Obstacle-avoidance lasers cover the forward direction',
     check: ({ p, mods }) => {
-      const bound = bindings(p).filter((b) => /laser/i.test(b.key) && /safety|obs|avoid/i.test(`${b.func}/${b.child}/${b.key}/${b.attrKey}`));
+      const bound = bindings(p).filter((b) => b.enabled && /laser/i.test(b.key) && /safety|obs|avoid/i.test(`${b.func}/${b.child}/${b.key}/${b.attrKey}`));
       const lasers = bound.map((b) => mods.find((m) => nameOf(m.comp) === b.module)).filter((m): m is ModuleRef => !!m);
       if (!lasers.length) return [];
       const covers = (m: ModuleRef) => {

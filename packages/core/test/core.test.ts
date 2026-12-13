@@ -272,13 +272,15 @@ describe('validate', () => {
   it('finds the known problems in the two-lidar model', () => {
     const r = validate(open('diff-2lidar'));
     const has = (rule: string, mod: string) => r.findings.some((f) => f.rule === rule && f.module === mod);
-    expect(has('can.nodeId', 'MainController')).toBe(true);
+    // MainController.CAN_2 = driver-left = 1: the firmware does not use the controller's own ID (robots 10001/10003)
+    expect(has('can.controllerNodeId', 'MainController')).toBe(true);
+    expect(has('can.nodeId', 'MainController')).toBe(false);
     expect(has('lidar.heading', 'laser-front')).toBe(true);
     expect(has('lidar.forward', 'laser-C200')).toBe(true);
     expect(has('lidar.heading', 'laser-C200')).toBe(false);
     expect(has('chassis.rotateDiameter', 'chassis_diff')).toBe(true);
     expect(has('motor.rating', 'motor-left')).toBe(true);
-    expect(r.errors).toBe(1);
+    expect(r.errors).toBe(0);
     expect(r.findings.every((f) => f.message.length > 0)).toBe(true);
   });
 
@@ -289,7 +291,7 @@ describe('validate', () => {
     const b = bindings(p).find((x) => x.module === 'laser-C200' && /laser/i.test(x.key))!;
     setBinding(p, b, 'laser-front');
     const after = ids(openCmodel(saveCmodel(p)));
-    expect(after.filter((x) => /can\.nodeId|lidar\./.test(x))).toEqual([]);
+    expect(after.filter((x) => /can\.(nodeId|controllerNodeId)|lidar\./.test(x))).toEqual([]);
   });
 
   it('production models have no errors (rules do not flag vendor conventions)', () => {
