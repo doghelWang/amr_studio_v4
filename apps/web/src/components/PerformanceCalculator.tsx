@@ -30,16 +30,20 @@ export function PerformanceCalculator() {
   const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
   const [showMethod, setShowMethod] = useState(false);
 
-  // Sync mass inputs whenever a different model is loaded
-  const chassisKey = base?.chassisName ?? '';
+  // Sync mass inputs whenever a different model loads OR model weights change (e.g. Undo / manual edit)
+  const syncKey = `${base?.chassisName ?? ''}|${base?.selfWeightKg ?? ''}|${base?.loadWeightKg ?? ''}|${base?.climbingAngleDeg ?? ''}`;
   useEffect(() => {
     if (!base) return;
     setSelfWeight(base.selfWeightKg !== undefined ? String(base.selfWeightKg) : '');
     setLoadWeight(base.loadWeightKg !== undefined ? String(base.loadWeightKg) : '');
     setClimbingAngle(String(base.climbingAngleDeg));
+  }, [syncKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const chassisKey = base?.chassisName ?? '';
+  useEffect(() => {
     setMotorTorque('');
     setDeselected(new Set());
-  }, [chassisKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chassisKey]);
 
   const estimate = useMemo(() => {
     if (!project) return null;

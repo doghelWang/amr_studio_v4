@@ -10,6 +10,15 @@ export type Tab = 'overview' | 'chassis' | 'properties' | 'layout' | 'wiring' | 
 export const TAB_ORDER: Tab[] = ['overview', 'chassis', 'properties', 'layout', 'wiring', 'functions', 'validate', 'compare', 'catalog'];
 export type Lang = 'zh' | 'en';
 export type Theme = 'system' | 'light' | 'dark';
+export type UiMode = 'classic' | 'cockpit';
+
+const initialUiMode = (): UiMode => {
+  try {
+    const q = new URLSearchParams(window.location.search).get('ui');
+    if (q === 'classic' || q === 'cockpit') return q;
+  } catch { /* ignore */ }
+  return stored<UiMode>('amr.ui', ['classic', 'cockpit'], 'classic');
+};
 
 /** Per-browser conveniences; storage can be missing or throw (private windows), so every access is guarded. */
 const stored = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
@@ -45,6 +54,7 @@ interface State {
   toast: Toast | null;
   lang: Lang;
   theme: Theme;
+  uiMode: UiMode;
   /** the new-model form is open */
   creating: boolean;
 
@@ -63,6 +73,7 @@ interface State {
   notify(kind: Toast['kind'], text: string): void;
   setLang(lang: Lang): void;
   setTheme(theme: Theme): void;
+  setUiMode(mode: UiMode): void;
   setCreating(on: boolean): void;
   /** Open a model built in memory (new model): it counts as unsaved. */
   openProject(project: Project): void;
@@ -76,6 +87,7 @@ export const useStore = create<State>((set, get) => ({
   compare: null, catalog: null, toast: null,
   lang: stored<Lang>('amr.lang', ['zh', 'en'], 'zh'),
   theme: stored<Theme>('amr.theme', ['system', 'light', 'dark'], 'system'),
+  uiMode: initialUiMode(),
   creating: false,
 
   open(bytes, name) {
@@ -94,6 +106,10 @@ export const useStore = create<State>((set, get) => ({
     remember('amr.theme', theme);
     applyTheme(theme);
     set({ theme });
+  },
+  setUiMode(uiMode) {
+    remember('amr.ui', uiMode);
+    set({ uiMode });
   },
   setCreating(creating) {
     set({ creating });

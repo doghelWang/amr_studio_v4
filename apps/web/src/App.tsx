@@ -9,14 +9,16 @@ import { CheckTab } from './components/CheckTab';
 import { FunctionsTab } from './components/FunctionsTab';
 import { ModuleTree } from './components/ModuleTree';
 import { NewModel } from './components/NewModel';
-import { Prefs } from './components/Prefs';
+import { Prefs, SwitchModelBtn } from './components/Prefs';
 import { OverviewTab } from './components/OverviewTab';
 import { PropertiesTab } from './components/PropertiesTab';
 import { WiringTab } from './components/WiringTab';
 import { download, TAB_ORDER, useStore, type Tab } from './store';
+import './cockpit/cockpit.css';
 
 // the layout view pulls in three.js for its 3D mode, so it loads on first use
 const LayoutTab = lazy(() => import('./components/LayoutTab').then((m) => ({ default: m.LayoutTab })));
+const CockpitWorkspace = lazy(() => import('./cockpit/CockpitWorkspace').then((m) => ({ default: m.CockpitWorkspace })));
 
 export function useOpenFile(): (file: File) => Promise<void> {
   const open = useStore((s) => s.open);
@@ -140,6 +142,7 @@ function Header() {
       <span className="grow" />
       <button className="ghost" disabled={!undo.length} onClick={undoOnce} title={t('bar.undoTitle')}>{t('bar.undo')}</button>
       <button className="ghost" disabled={!redo.length} onClick={redoOnce} title={t('bar.redoTitle')}>{t('bar.redo')}</button>
+      <SwitchModelBtn />
       <button className="ghost" onClick={onSave}>{t('bar.save')}</button>
       <button className="primary" onClick={onExport}>{t('bar.export')}</button>
       <button className="ghost" onClick={onClose}>{t('bar.close')}</button>
@@ -168,7 +171,7 @@ function Screen({ tab }: { tab: Tab }) {
 
 export function App() {
   const t = useT();
-  const { project, tab, setTab, toast, undoOnce, redoOnce, unsaved, creating, report } = useStore();
+  const { project, tab, setTab, toast, undoOnce, redoOnce, unsaved, creating, report, uiMode } = useStore();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -188,23 +191,27 @@ export function App() {
   return (
     <div className="app">
       {project ? (
-        <>
-          <Header />
-          <div className="workspace">
-            <nav className="steps" role="tablist" aria-orientation="vertical">
-              {TAB_ORDER.map((id, i) => (
-                <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
-                  <span className="num">{i + 1}</span>{t(`tab.${id}`)}
-                  {id === 'validate' && report && report.errors > 0 && <span className="badge">{report.errors}</span>}
-                </button>
-              ))}
-            </nav>
-            {WITH_TREE.has(tab) && <ModuleTree />}
-            <section className="main">
-              <div className="panel"><Screen tab={tab} /></div>
-            </section>
-          </div>
-        </>
+        uiMode === 'cockpit' ? (
+          <Suspense fallback={<p className="empty">{t('lay.loading3d')}</p>}><CockpitWorkspace /></Suspense>
+        ) : (
+          <>
+            <Header />
+            <div className="workspace">
+              <nav className="steps" role="tablist" aria-orientation="vertical">
+                {TAB_ORDER.map((id, i) => (
+                  <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
+                    <span className="num">{i + 1}</span>{t(`tab.${id}`)}
+                    {id === 'validate' && report && report.errors > 0 && <span className="badge">{report.errors}</span>}
+                  </button>
+                ))}
+              </nav>
+              {WITH_TREE.has(tab) && <ModuleTree />}
+              <section className="main">
+                <div className="panel"><Screen tab={tab} /></div>
+              </section>
+            </div>
+          </>
+        )
       ) : creating ? <NewModel /> : <Welcome />}
       {toast && <div className={`toast ${toast.kind}`} role="status" title="×" onClick={() => useStore.setState({ toast: null })}>{toast.text}</div>}
     </div>

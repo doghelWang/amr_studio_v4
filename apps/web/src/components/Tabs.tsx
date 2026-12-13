@@ -3,18 +3,47 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { addTemplate, diffProjects, openCmodel, type CatalogEntry, type Change, type Project } from '@amr/core';
 import { typeLabel, useErrorText, useT } from '../i18n';
 import { idOf, useStore } from '../store';
+import { CompareVisual } from './CompareVisual';
 
 /* ───────── Compare ───────── */
 
+type CompareViewMode = 'both' | 'visual' | 'list';
+type DiffFilter = 'all' | 'changed' | 'onlyA' | 'onlyB';
+
 const val = (v: unknown) => (v === undefined ? <span className="muted">—</span> : String(v));
-function Changes({ list }: { list: Change[] }) {
+function splitPath(path: string): { prefix: string; leaf: string } {
+  const i = path.lastIndexOf('/');
+  return i > 0 ? { prefix: path.slice(0, i), leaf: path.slice(i + 1) } : { prefix: '', leaf: path };
+}
+function Changes({ list, nameA, nameB }: { list: Change[]; nameA: string; nameB: string }) {
   const t = useT();
   const [all, setAll] = useState(false);
   const shown = all ? list : list.slice(0, 60);
   return (
     <>
       <table className="diff">
-        <tbody>{shown.map((c) => <tr key={c.path}><td className="path">{c.path}</td><td className="a">{val(c.a)}</td><td className="b">{val(c.b)}</td></tr>)}</tbody>
+        <thead>
+          <tr>
+            <th>{t('cmp.colParam')}</th>
+            <th className="a" title={nameA}>{t('cmp.colA', { name: nameA })}</th>
+            <th className="b" title={nameB}>{t('cmp.colB', { name: nameB })}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((c) => {
+            const { prefix, leaf } = splitPath(c.path);
+            return (
+              <tr key={c.path}>
+                <td className="path" title={c.path}>
+                  <span className="diff-leaf">{leaf}</span>
+                  {prefix && <span className="diff-prefix">{prefix}</span>}
+                </td>
+                <td className="a">{val(c.a)}</td>
+                <td className="b">{val(c.b)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
       </table>
       {list.length > shown.length && <button className="link" onClick={() => setAll(true)}>{t('cmp.showAll', { n: list.length })}</button>}
     </>
@@ -26,43 +55,134 @@ export function CompareTab() {
   const errText = useErrorText();
   const { project, rev, compare, setCompare, notify } = useStore();
   const input = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState<CompareViewMode>('both');
+  const [filter, setFilter] = useState<DiffFilter>('all');
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
   const diff = useMemo(() => (project && compare ? diffProjects(project, compare) : null), [project, compare, rev]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!project) return null;
   const onFile = async (file: File) => {
     try {
       setCompare(openCmodel(new Uint8Array(await file.arrayBuffer()), file.name));
+      setPicked(null);
     } catch (err) {
       notify('error', `${file.name}: ${errText(err)}`);
     }
   };
+  const q = query.trim().toLowerCase();
+  const matchName = (name: string) => (!picked || picked === name) && (!q || name.toLowerCase().includes(q));
+  const shownRemoved = diff && (filter === 'all' || filter === 'onlyA') ? diff.removed.filter(matchName) : [];
+  const shownAdded = diff && (filter === 'all' || filter === 'onlyB') ? diff.added.filter(matchName) : [];
+  const shownModules = diff && (filter === 'all' || filter === 'changed')
+    ? diff.modules.filter((m) => (!picked || picked === m.module) && (!q || m.module.toLowerCase().includes(q) || m.changes.some((c) => c.path.toLowerCase().includes(q))))
+    : [];
+
+  const nameB = (compare as Project | null)?.name ?? '';
+
   return (
     <div className="compare">
-      <div className="connect">
-        <b>{t('cmp.with')}</b>
-        <span>{compare ? compare.name : <span className="muted">{t('cmp.noFile')}</span>}</span>
-        <button className="primary" onClick={() => input.current?.click()}>{compare ? t('cmp.another') : t('cmp.choose')}</button>
-        {compare && <button className="ghost" onClick={() => setCompare(null)}>{t('cmp.clear')}</button>}
+      <div className="cmp-top-bar">
+        <div className="cmp-file-group">
+          <b>{t('cmp.with')}</b>
+          <span className="cmp-file-name">{compare ? compare.name : <span className="muted">{t('cmp.noFile')}</span>}</span>
+          <button className="primary small" onClick={() => input.current?.click()}>{compare ? t('cmp.another') : t('cmp.choose')}</button>
+          {compare && <button className="ghost small" onClick={() => { setCompare(null); setPicked(null); }}>{t('cmp.clear')}</button>}
+        </div>
+        {diff && (
+          <div className="cmp-kpi-group" title={t('cmp.total', { n: diff.total, a: project.name, b: nameB })}>
+            <span className="cmp-kpi">{t('cmp.kpiTotal', { n: diff.total })}</span>
+            <span className="cmp-kpi st-onlyA">{t('cmp.kpiOnlyA', { n: diff.removed.length })}</span>
+            <span className="cmp-kpi st-onlyB">{t('cmp.kpiOnlyB', { n: diff.added.length })}</span>
+            <span className="cmp-kpi st-changed">{t('cmp.kpiChanged', { n: diff.modules.length })}</span>
+          </div>
+        )}
+        <span className="grow" />
+        {diff && (
+          <div className="seg" role="tablist">
+            {(['both', 'visual', 'list'] as CompareViewMode[]).map((m) => (
+              <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>
+                {t(`cmp.mode.${m}`)}
+              </button>
+            ))}
+          </div>
+        )}
         <input ref={input} type="file" accept=".cmodel,.zip" hidden data-testid="compare-input" onChange={(e) => { const f = e.target.files?.[0]; if (f) void onFile(f); e.target.value = ''; }} />
       </div>
       {!diff && <p className="empty">{t('cmp.hint', { name: project.name })}</p>}
       {diff && (
         <>
-          <p className="summary">{t('cmp.total', { n: diff.total, a: project.name, b: (compare as Project).name })}</p>
           {diff.total === 0 && <p className="okline">{t('cmp.same')}</p>}
-          {diff.removed.length > 0 && <p><b>{t('cmp.onlyA')}</b> {diff.removed.map((n) => <span key={n} className="tag a">{n}</span>)}</p>}
-          {diff.added.length > 0 && <p><b>{t('cmp.onlyB')}</b> {diff.added.map((n) => <span key={n} className="tag b">{n}</span>)}</p>}
-          {diff.modules.map((m) => (
-            <details key={m.module} className="section" open={diff.modules.length <= 8}>
-              <summary>{m.module} <span className="muted">{m.changes.length}</span></summary>
-              <Changes list={m.changes} />
-            </details>
-          ))}
-          {([[t('cmp.functions'), diff.functions], [t('cmp.abilities'), diff.abilities], [t('cmp.files'), diff.files]] as const).map(([title, list]) => list.length > 0 && (
-            <details key={title} className="section" open={list.length <= 40}>
-              <summary>{title} <span className="muted">{list.length}</span></summary>
-              <Changes list={list} />
-            </details>
-          ))}
+          <div className={`cmp-split mode-${mode}`}>
+            {(mode === 'both' || mode === 'visual') && (
+              <CompareVisual
+                projectA={project}
+                projectB={compare as Project}
+                diff={diff}
+                selected={picked}
+                onSelect={setPicked}
+              />
+            )}
+            {(mode === 'both' || mode === 'list') && (
+              <div className="cmp-list">
+                <div className="cmp-list-bar">
+                  <input
+                    className="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={t('cmp.search')}
+                    aria-label={t('cmp.search')}
+                  />
+                  <div className="cmp-filters">
+                    {(['all', 'changed', 'onlyA', 'onlyB'] as DiffFilter[]).map((f) => (
+                      <button key={f} className={`chip${filter === f ? ' on' : ''}`} onClick={() => setFilter(f)}>
+                        {t(`cmp.filter.${f}`)}
+                      </button>
+                    ))}
+                  </div>
+                  {picked && (
+                    <button className="ghost small" onClick={() => setPicked(null)}>
+                      {t('cmp.pickedTag', { name: picked })}
+                    </button>
+                  )}
+                </div>
+
+                {shownRemoved.length > 0 && (
+                  <p className="cmp-tags">
+                    <b>{t('cmp.onlyA')}</b>{' '}
+                    {shownRemoved.map((n) => (
+                      <button key={n} className={`tag a cmp-tag-btn${picked === n ? ' sel' : ''}`} onClick={() => setPicked(picked === n ? null : n)}>{n}</button>
+                    ))}
+                  </p>
+                )}
+                {shownAdded.length > 0 && (
+                  <p className="cmp-tags">
+                    <b>{t('cmp.onlyB')}</b>{' '}
+                    {shownAdded.map((n) => (
+                      <button key={n} className={`tag b cmp-tag-btn${picked === n ? ' sel' : ''}`} onClick={() => setPicked(picked === n ? null : n)}>{n}</button>
+                    ))}
+                  </p>
+                )}
+                {shownModules.map((m) => (
+                  <details key={m.module} className={`section${picked === m.module ? ' cmp-picked' : ''}`} open={picked === m.module || shownModules.length <= 8}>
+                    <summary className="cmp-sec-head" onClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; setPicked(picked === m.module ? null : m.module); }}>
+                      <span className="cmp-sec-name">{m.module}</span>
+                      <span className="cmp-count-badge">{m.changes.length}</span>
+                    </summary>
+                    <Changes list={m.changes} nameA={project.name} nameB={nameB} />
+                  </details>
+                ))}
+                {!picked && filter === 'all' && ([[t('cmp.functions'), diff.functions], [t('cmp.abilities'), diff.abilities], [t('cmp.files'), diff.files]] as const).map(([title, list]) => list.length > 0 && (
+                  <details key={title} className="section" open={list.length <= 40}>
+                    <summary className="cmp-sec-head">
+                      <span className="cmp-sec-name">{title}</span>
+                      <span className="cmp-count-badge">{list.length}</span>
+                    </summary>
+                    <Changes list={list} nameA={project.name} nameB={nameB} />
+                  </details>
+                ))}
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>

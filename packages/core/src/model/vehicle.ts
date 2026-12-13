@@ -130,6 +130,10 @@ export interface LayoutItem {
   placed: boolean;
   enabled: boolean;
   fov?: Fov;
+  /** wheel radius in mm when stated by the module's parameters (e.g. driveWheel.wheelRadius) */
+  wheelRadius?: number;
+  /** geometric centre offset relative to pose in mm (e.g. asymmetric chassis headOffset/tailOffset around motion centre, and ground-rested chassis height) */
+  boxOffset?: { x: number; y: number; z: number };
 }
 
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -182,16 +186,43 @@ export function fovOf(m: ModuleRef): Fov | undefined {
 export function layoutItems(p: Project): LayoutItem[] {
   return modules(p).map((m) => {
     const own = poseOf(m.comp);
+    const live = rows(m.comp);
+    const numMm = (keys: string[]): number | undefined => {
+      for (const k of keys) {
+        const r = live.find((x) => x.key === k);
+        if (r && typeof r.value === 'number' && Number.isFinite(r.value)) {
+          return r.unit === 'm' ? r.value * 1000 : r.value;
+        }
+      }
+      return undefined;
+    };
+    const wr = numMm(['wheelRadius']);
+    const wheelRadius = wr !== undefined && wr > 0 ? wr : undefined;
+    const type = mainTypeOf(m.comp);
+    const shape = shapeOf(m.comp);
+    let boxOffset: { x: number; y: number; z: number } | undefined;
+    if (type === 'chassis' && shape) {
+      const head = numMm(['headOffset(Idle)', 'headOffset (Full Load)']);
+      const tail = numMm(['tailOffset(Idle)', 'tailOffset (Full Load)']);
+      const left = numMm(['leftOffset(Idle)', 'leftOffset (Full Load)']);
+      const right = numMm(['rightOffset(Idle)', 'rightOffset (Full Load)']);
+      const ox = head !== undefined && tail !== undefined ? (head - tail) / 2 : 0;
+      const oy = left !== undefined && right !== undefined ? (left - right) / 2 : 0;
+      const oz = !own.hasPose && own.z === 0 ? shape.h / 2 : 0;
+      if (ox !== 0 || oy !== 0 || oz !== 0) boxOffset = { x: ox, y: oy, z: oz };
+    }
     return {
       module: m,
       name: nameOf(m.comp),
-      type: mainTypeOf(m.comp),
+      type,
       subType: subTypeOf(m.comp),
-      shape: shapeOf(m.comp),
+      shape,
       pose: absolutePose(p, m),
       placed: own.hasPose,
       enabled: !m.comp.bool_disable,
       fov: fovOf(m),
+      ...(wheelRadius !== undefined ? { wheelRadius } : {}),
+      ...(boxOffset ? { boxOffset } : {}),
     };
   });
 }

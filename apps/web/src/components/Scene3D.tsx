@@ -13,7 +13,7 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
  * The same geometry as the plan views, in 3D: vehicle frame x forward, y left, z up (three.js is y-up, so the scene
  * is rotated). Shapes are centred on each module's pose; lidar fields of view are drawn as flat sectors at the sensor.
  */
-export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem[]; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void }) {
+export function Scene3D({ items, selected, realFov = false, onPick, onOpen }: { items: LayoutItem[]; selected: string | null; realFov?: boolean; onPick: (id: string) => void; onOpen: (id: string) => void }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -59,18 +59,24 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
       const s = it.shape;
       const id = idOf(it.module);
       const isBody = it.type === 'chassis';
-      const base = isBody ? muted.clone() : new THREE.Color().setHSL((hash(it.type) % 360) / 360, 0.45, 0.55);
+      const isWheel = it.type === 'driveWheel';
+      const base = isBody ? muted.clone() : isWheel ? new THREE.Color('#272b33') : new THREE.Color().setHSL((hash(it.type) % 360) / 360, 0.45, 0.55);
       const material = new THREE.MeshStandardMaterial({
         color: base.clone(),
-        transparent: isBody, opacity: isBody ? 0.25 : it.enabled ? 1 : 0.35,
+        transparent: isBody, opacity: isBody ? 0.22 : it.enabled ? 1 : 0.35,
       });
       let geom: THREE.BufferGeometry;
-      if (!s) geom = new THREE.SphereGeometry(12);
+      if (isWheel && (it.wheelRadius || s)) {
+        const r = it.wheelRadius ?? (s ? Math.max(s.l, s.h) / 2 : 50);
+        const tread = s ? Math.min(s.w, s.l) : r * 0.5;
+        geom = new THREE.CylinderGeometry(r, r, tread || r * 0.5, 28);
+      } else if (!s) geom = new THREE.SphereGeometry(12);
       else if (s.kind === 'box') geom = new THREE.BoxGeometry(s.l || 1, s.w || 1, s.h || 1);
       else if (s.kind === 'cylinder') { geom = new THREE.CylinderGeometry(s.l / 2, s.l / 2, s.h || 1, 24); geom.rotateX(Math.PI / 2); }
       else geom = new THREE.SphereGeometry(s.l / 2 || 6, 16, 12);
       const mesh = new THREE.Mesh(geom, material);
-      mesh.position.set(it.pose.x, it.pose.y, it.pose.z);
+      const off = it.boxOffset;
+      mesh.position.set(it.pose.x + (off?.x ?? 0), it.pose.y + (off?.y ?? 0), it.pose.z + (off?.z ?? 0));
       mesh.rotation.set(rad(it.pose.roll), rad(it.pose.pitch), rad(it.pose.yaw), 'ZYX');
       world.add(mesh);
       if (isBody) {
@@ -83,13 +89,14 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
       extent = Math.max(extent, Math.abs(it.pose.x) + (s?.l ?? 0), Math.abs(it.pose.y) + (s?.w ?? 0));
       if (it.fov && it.enabled) {
         const f = it.fov;
-        // no stated distance: a small sector, so it is not mistaken for the sensor's range
         const known = f.range90 ?? f.range10;
-        const r = known ? Math.min(known, extent * 3) : extent * 0.8;
-        const from = f.usedStart ?? f.start, to = f.usedEnd ?? f.end;
+        const r = realFov && known ? Math.min(known, extent * 6) : extent * 0.95;
+        const inverted = Math.abs(Math.abs(((it.pose.roll % 360) + 540) % 360 - 180)) < 45;
+        const rawFrom = f.usedStart ?? f.start, rawTo = f.usedEnd ?? f.end;
+        const from = inverted ? -rawTo : rawFrom, to = inverted ? -rawFrom : rawTo;
         const sector = new THREE.Mesh(
           new THREE.CircleGeometry(r, 48, rad(it.pose.yaw + from), rad(to - from)),
-          new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: known ? 0.12 : 0.07, side: THREE.DoubleSide, depthWrite: false }),
+          new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: known ? 0.14 : 0.08, side: THREE.DoubleSide, depthWrite: false }),
         );
         sector.position.set(it.pose.x, it.pose.y, it.pose.z);
         world.add(sector);
@@ -141,13 +148,19 @@ export function Scene3D({ items, selected, onPick, onOpen }: { items: LayoutItem
       renderer.domElement.removeEventListener('pointerdown', onDown);
       renderer.domElement.removeEventListener('pointerup', onUp);
       renderer.domElement.removeEventListener('dblclick', onDbl);
-      scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); });
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+        else mat?.dispose?.();
+      });
       renderer.dispose();
       el.removeChild(renderer.domElement);
       painted.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selection is applied by the effect below, without a rebuild
-  }, [items]);
+  }, [items, realFov]);
   useEffect(() => paint(selected), [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (failed) return <p className="empty">{t('lay.failed3d', { msg: failed })}</p>;

@@ -17,17 +17,30 @@ const AXES: Record<Exclude<View, '3d'>, { u: (x: number, y: number, z: number) =
   front: { u: (_x, y) => y, v: (_x, _y, z) => z },
 };
 
-/** Outline of a module in one view, centred on its pose (the model gives no other reference point). */
+/** Outline of a module in one view. Uses boxOffset (asymmetric chassis head/tail offsets & ground-rested height) and circular side profiles for drive wheels. */
 function outline(it: LayoutItem, view: Exclude<View, '3d'>): { kind: 'rect' | 'circle'; cx: number; cy: number; a?: number; b?: number; r?: number; rot?: number } | null {
   const ax = AXES[view];
   const { x, y, z, yaw } = it.pose;
-  const cx = ax.u(x, y, z), cy = ax.v(x, y, z);
+  const off = it.boxOffset;
+  const px = x + (off?.x ?? 0), py = y + (off?.y ?? 0), pz = z + (off?.z ?? 0);
+  const cx = ax.u(px, py, pz);
+  const cy = ax.v(px, py, pz);
   const s = it.shape;
+  const turned = Math.abs(Math.sin(rad(yaw))) > 0.7;
+  if (it.type === 'driveWheel') {
+    const r = it.wheelRadius ?? (s ? Math.max(s.l, s.h) / 2 : 0);
+    const tread = s ? Math.min(s.w, s.l) : r * 0.5;
+    if (r > 0) {
+      if (view === 'top') return { kind: 'rect', cx, cy, a: r * 2, b: tread || r * 0.5, rot: yaw };
+      const sideOn = (view === 'side' && !turned) || (view === 'front' && turned);
+      if (sideOn) return { kind: 'circle', cx, cy, r };
+      return { kind: 'rect', cx, cy, a: tread || r * 0.5, b: r * 2, rot: 0 };
+    }
+  }
   if (!s) return null;
   if (s.kind === 'sphere' || (s.kind === 'cylinder' && view === 'top')) return { kind: 'circle', cx, cy, r: s.l / 2 };
   if (view === 'top') return { kind: 'rect', cx, cy, a: s.l, b: s.w, rot: yaw };
   // side and front views: the outline seen across, ignoring yaw beyond swapping length and width
-  const turned = Math.abs(Math.sin(rad(yaw))) > 0.7;
   const along = view === 'side' ? (turned ? s.w : s.l) : (turned ? s.l : s.w);
   return { kind: 'rect', cx, cy, a: along, b: s.h, rot: 0 };
 }
@@ -51,7 +64,7 @@ function placeLabels(items: LayoutItem[], view: Exclude<View, '3d'>, font: numbe
   const ax = AXES[view];
   const taken: { x0: number; x1: number; y0: number; y1: number }[] = [];
   const hit = (b: (typeof taken)[number]) => taken.some((t) => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
-  const rank = (it: LayoutItem) => (idOf(it.module) === selected ? 0 : it.type === 'sensor' ? 1 : 2);
+  const rank = (it: LayoutItem) => (idOf(it.module) === selected ? 0 : it.type === 'sensor' ? 1 : it.type === 'driveWheel' ? 2 : 3);
   const size = (it: LayoutItem) => (it.shape ? Math.max(it.shape.l, it.shape.w, it.shape.h) : 0);
   const order = items.filter((it) => it.type !== 'chassis').sort((a, b) => rank(a) - rank(b) || size(b) - size(a));
   // module outlines are obstacles too (the vehicle body is not: labels sit inside it), so a label never covers a part
@@ -70,7 +83,8 @@ function placeLabels(items: LayoutItem[], view: Exclude<View, '3d'>, font: numbe
     const o = outline(it, view);
     const cx = o?.cx ?? ax.u(it.pose.x, it.pose.y, it.pose.z), cy = o?.cy ?? ax.v(it.pose.x, it.pose.y, it.pose.z);
     const r = o ? (o.r ?? Math.max(o.a ?? 0, o.b ?? 0) / 2) : font * 0.4;
-    const w = it.name.length * font * 0.58, h = font * 1.15, gap = font * 0.35;
+    const cjkUnits = [...it.name].reduce((acc, ch) => acc + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1.0 : 0.6), 0);
+    const w = cjkUnits * font, h = font * 1.15, gap = font * 0.35;
     // first ring: right next to the module; further rings: pulled out, with a leader line back to it
     const ring = (d: number): [number, number, Placed['anchor']][] => [
       [cx, cy + r + d, 'middle'], [cx, cy - r - d - h, 'middle'], [cx + r + d, cy - h / 2, 'start'], [cx - r - d, cy - h / 2, 'end'],
@@ -92,11 +106,12 @@ function placeLabels(items: LayoutItem[], view: Exclude<View, '3d'>, font: numbe
   return out;
 }
 
-function Plan({ items, view, showLabels, showFov, selected, onPick, onOpen }: {
-  items: LayoutItem[]; view: Exclude<View, '3d'>; showLabels: boolean; showFov: boolean; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void;
+function Plan({ items, view, resetKey, fitNonce, showLabels, showFov, realFov, selected, onPick, onOpen }: {
+  items: LayoutItem[]; view: Exclude<View, '3d'>; resetKey: string; fitNonce: number; showLabels: boolean; showFov: boolean; realFov: boolean; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void;
 }) {
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
+  const [svgWidth, setSvgWidth] = useState(800);
   // fit to the modules' outlines (fields of view reach metres out and would make the vehicle a dot)
   const fit = useMemo(() => {
     let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
@@ -113,7 +128,16 @@ function Plan({ items, view, showLabels, showFov, selected, onPick, onOpen }: {
   }, [items, view]);
   const fitBox = fit;
   const [box, setBox] = useState(fit);
-  useEffect(() => setBox(fit), [fit]);
+  // Reset zoom/pan only when switching model, switching view, or clicking Fit — never during live pose edits
+  useEffect(() => setBox(fit), [resetKey, fitNonce]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setSvgWidth(el.clientWidth || 800));
+    ro.observe(el);
+    setSvgWidth(el.clientWidth || 800);
+    return () => ro.disconnect();
+  }, []);
   const drag = useRef<{ x: number; y: number; box: typeof box } | null>(null);
 
   const onWheel = (e: React.WheelEvent) => {
@@ -123,15 +147,28 @@ function Plan({ items, view, showLabels, showFov, selected, onPick, onOpen }: {
     const px = box.x + ((e.clientX - r.left) / r.width) * box.w, py = box.y + ((e.clientY - r.top) / r.height) * box.h;
     setBox({ x: px - (px - box.x) * k, y: py - (py - box.y) * k, w: box.w * k, h: box.h * k });
   };
-  const scale = box.w / (svg.current?.clientWidth || 800); // mm per screen pixel
+  const scale = box.w / Math.max(svgWidth, 200); // mm per screen pixel
   const stroke = scale * 1.2;
   const font = scale * 12.5;
   const ax = AXES[view];
   const labels = useMemo(() => (showLabels ? new Map(placeLabels(items, view, font, selected).map((l) => [l.id, l])) : new Map<string, Placed>()), [items, view, font, selected, showLabels]);
 
+  const axisU = view === 'front' ? '+Y' : '+X';
+  const axisV = view === 'top' ? '+Y' : '+Z';
+  // Paint order: chassis silhouette at the bottom, internal modules next, exterior sensors/buttons, then drive wheels (always visible in side/front), then selected topmost
+  const ordered = useMemo(() => {
+    const zRank = (it: LayoutItem) => {
+      if (idOf(it.module) === selected) return 5;
+      if (it.type === 'chassis') return 0;
+      if (it.type === 'driveWheel') return 4;
+      if (it.type === 'sensor' || it.type === 'button') return 3;
+      return 2;
+    };
+    return [...items].sort((a, b) => zRank(a) - zRank(b));
+  }, [items, selected]);
+
   return (
-    <div className="plan">
-      <button className="ghost fit" onClick={() => setBox(fit)}>{t('lay.fit')}</button>
+    <div className={`plan view-${view}`}>
       <svg
         ref={svg} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={t(`lay.${view}`)}
         onWheel={onWheel}
@@ -145,33 +182,73 @@ function Plan({ items, view, showLabels, showFov, selected, onPick, onOpen }: {
         onPointerUp={() => { drag.current = null; }}
       >
         <g transform="scale(1,-1)">
-          {/* axes through the vehicle origin */}
-          <line x1={box.x - box.w} x2={box.x + 2 * box.w} y1={0} y2={0} className="axis" strokeWidth={stroke * 0.6} />
+          {/* axes through the vehicle origin; in side/front views y=0 is also the z=0 ground plane */}
+          <line x1={box.x - box.w} x2={box.x + 2 * box.w} y1={0} y2={0} className={view === 'top' ? 'axis' : 'ground'} strokeWidth={stroke * (view === 'top' ? 0.6 : 1.1)} />
           <line y1={-box.y - 2 * box.h} y2={-box.y + box.h} x1={0} x2={0} className="axis" strokeWidth={stroke * 0.6} />
+          <text x={box.x + box.w - font * 2.2} y={-font * 0.5} fontSize={font * 0.85} transform="scale(1,-1)" className="axis-label">{axisU}</text>
+          <text x={font * 0.4} y={box.y + font * 1.4} fontSize={font * 0.85} transform="scale(1,-1)" className="axis-label">{axisV}</text>
           {view === 'top' && showFov && items.filter((it) => it.fov && it.enabled).map((it) => {
             const f = it.fov!;
-            // no stated distance: drawn at a fixed size with a dashed edge, so it is not mistaken for a range
+            // Diagram mode scales the FOV ring proportionally to the vehicle so the full 360° coverage and blind spots stay visible;
+            // Real mode draws 1:1 physical range90/range10.
             const known = f.range90 ?? f.range10;
-            const r = known ?? Math.max(fitBox.w, fitBox.h) * 0.6;
+            const diagramR = Math.max(fitBox.w, fitBox.h) * 0.56;
+            const r = realFov && known ? known : diagramR;
+            const rNear = realFov && f.range10 && f.range10 !== r
+              ? f.range10
+              : !realFov && f.range10 && f.range90 && f.range10 < f.range90
+                ? diagramR * Math.max(0.35, f.range10 / f.range90)
+                : undefined;
             const cx = it.pose.x, cy = it.pose.y, yaw = it.pose.yaw;
+            // Inverted lidar (Roll ≈ ±180°): scan angles mirror around the heading axis
+            const inverted = Math.abs(Math.abs(((it.pose.roll % 360) + 540) % 360 - 180)) < 45;
+            const a0 = inverted ? yaw - f.end : yaw + f.start;
+            const a1 = inverted ? yaw - f.start : yaw + f.end;
+            const u0 = f.usedStart !== undefined ? (inverted ? yaw - f.usedEnd! : yaw + f.usedStart) : undefined;
+            const u1 = f.usedEnd !== undefined ? (inverted ? yaw - f.usedStart! : yaw + f.usedEnd) : undefined;
+            const midA = rad(((u0 ?? a0) + (u1 ?? a1)) / 2);
+            const lx = cx + Math.cos(midA) * (r * 0.86);
+            const ly = cy + Math.sin(midA) * (r * 0.86);
             return (
               <g key={`fov-${idOf(it.module)}`} className={`fov${known ? '' : ' no-range'}`} strokeWidth={stroke}>
-                <path d={wedge(cx, cy, r, yaw + f.start, yaw + f.end)} className="fov-full" />
-                {f.usedStart !== undefined && <path d={wedge(cx, cy, r, yaw + f.usedStart, yaw + f.usedEnd!)} className="fov-used" />}
-                {f.range10 !== undefined && f.range10 !== r && <path d={wedge(cx, cy, f.range10, yaw + (f.usedStart ?? f.start), yaw + (f.usedEnd ?? f.end))} className="fov-near" strokeWidth={stroke} />}
+                <path d={wedge(cx, cy, r, a0, a1)} className="fov-full" />
+                {u0 !== undefined && u1 !== undefined && <path d={wedge(cx, cy, r, u0, u1)} className="fov-used" />}
+                {rNear !== undefined && <path d={wedge(cx, cy, rNear, u0 ?? a0, u1 ?? a1)} className="fov-near" strokeWidth={stroke} />}
+                {!realFov && known && (
+                  <text x={lx} y={-ly} fontSize={font * 0.82} transform="scale(1,-1)" textAnchor="middle" className="fov-tag">
+                    {`${Math.round(known / 100) / 10}m`}
+                  </text>
+                )}
               </g>
             );
           })}
-          {items.map((it) => {
+          {ordered.map((it) => {
             const id = idOf(it.module);
             const o = outline(it, view);
             const cls = `mod t-${it.type}${selected === id ? ' sel' : ''}${it.enabled ? '' : ' off'}${it.type === 'chassis' ? ' body' : ''}`;
             const cu = ax.u(it.pose.x, it.pose.y, it.pose.z), cv = ax.v(it.pose.x, it.pose.y, it.pose.z);
+            const isWheel = it.type === 'driveWheel';
             return (
               <g key={id} className={cls} onClick={(e) => { e.stopPropagation(); onPick(id); }} onDoubleClick={() => onOpen(id)}>
                 <title>{`${it.name} · ${it.type}/${it.subType} · (${Math.round(it.pose.x)}, ${Math.round(it.pose.y)}, ${Math.round(it.pose.z)}) mm`}</title>
-                {o?.kind === 'circle' && <circle cx={o.cx} cy={o.cy} r={o.r} strokeWidth={stroke} />}
-                {o?.kind === 'rect' && <rect x={o.cx - o.a! / 2} y={o.cy - o.b! / 2} width={o.a} height={o.b} strokeWidth={stroke} transform={o.rot ? `rotate(${o.rot} ${o.cx} ${o.cy})` : undefined} />}
+                {o?.kind === 'circle' && isWheel ? (
+                  <>
+                    <circle cx={o.cx} cy={o.cy} r={o.r} strokeWidth={stroke * 1.6} className="wheel-tire" />
+                    <circle cx={o.cx} cy={o.cy} r={o.r! * 0.52} strokeWidth={stroke} className="wheel-hub" />
+                    <line x1={o.cx - o.r! * 0.28} x2={o.cx + o.r! * 0.28} y1={o.cy} y2={o.cy} strokeWidth={stroke * 0.9} className="wheel-axle" />
+                    <line x1={o.cx} x2={o.cx} y1={o.cy - o.r! * 0.28} y2={o.cy + o.r! * 0.28} strokeWidth={stroke * 0.9} className="wheel-axle" />
+                  </>
+                ) : o?.kind === 'circle' ? (
+                  <circle cx={o.cx} cy={o.cy} r={o.r} strokeWidth={stroke} />
+                ) : null}
+                {o?.kind === 'rect' && (
+                  <rect
+                    x={o.cx - o.a! / 2} y={o.cy - o.b! / 2} width={o.a} height={o.b}
+                    rx={isWheel ? Math.min(o.a!, o.b!) * 0.22 : it.type === 'chassis' ? Math.min(o.a!, o.b!) * 0.025 : undefined}
+                    strokeWidth={stroke}
+                    transform={o.rot ? `rotate(${o.rot} ${o.cx} ${o.cy})` : undefined}
+                  />
+                )}
                 {!o && <circle cx={cu} cy={cv} r={stroke * 4} strokeWidth={stroke} />}
                 {view === 'top' && it.fov && <line x1={cu} y1={cv} x2={cu + Math.cos(rad(it.pose.yaw)) * stroke * 25} y2={cv + Math.sin(rad(it.pose.yaw)) * stroke * 25} className="heading" strokeWidth={stroke * 1.5} />}
               </g>
@@ -197,14 +274,21 @@ function Plan({ items, view, showLabels, showFov, selected, onPick, onOpen }: {
 
 export function LayoutTab() {
   const t = useT();
-  const { project, rev, selected, select } = useStore();
+  const project = useStore((s) => s.project);
+  const rev = useStore((s) => s.rev);
+  const selected = useStore((s) => s.selected);
+  const select = useStore((s) => s.select);
+  const uiMode = useStore((s) => s.uiMode);
   const [view, setView] = useState<View>('top');
   const [showLabels, setShowLabels] = useState(true);
   const [showFov, setShowFov] = useState(true);
+  const [realFov, setRealFov] = useState(false);
+  const [showInfo, setShowInfo] = useState(() => uiMode !== 'cockpit');
+  const [fitNonce, setFitNonce] = useState(0);
   const items = useMemo(() => (project ? layoutItems(project) : []), [project, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drawn = useMemo(() => items.filter((i) => i.placed || i.shape), [items]);
+  const unplaced = useMemo(() => items.filter((i) => !i.placed && i.type !== 'chassis'), [items]);
   if (!project) return null;
-  const drawn = items.filter((i) => i.placed || i.shape);
-  const unplaced = items.filter((i) => !i.placed && i.type !== 'chassis');
   const sel = items.find((i) => idOf(i.module) === selected);
 
   return (
@@ -215,28 +299,39 @@ export function LayoutTab() {
         </div>
         <label className="check"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> {t('lay.labels')}</label>
         {view === 'top' && <label className="check"><input type="checkbox" checked={showFov} onChange={(e) => setShowFov(e.target.checked)} /> {t('lay.fov')}</label>}
-        <span className="muted small">{t('lay.hint')}</span>
+        {(view === 'top' || view === '3d') && showFov && (
+          <button className={`ghost small${realFov ? ' on' : ''}`} onClick={() => setRealFov((v) => !v)} title={t('lay.fovScaleTitle')}>
+            {t(realFov ? 'lay.fovReal' : 'lay.fovDiagram')}
+          </button>
+        )}
+        {view !== '3d' && <button className="ghost small" onClick={() => setFitNonce((n) => n + 1)}>{t('lay.fit')}</button>}
+        <button className={`ghost small${showInfo ? ' on' : ''}`} onClick={() => setShowInfo((v) => !v)}>
+          {t(showInfo ? 'lay.hideInfo' : 'lay.showInfo')}
+        </button>
+        {uiMode !== 'cockpit' && <span className="muted small">{t('lay.hint')}</span>}
       </div>
       {drawn.length === 0 ? <p className="empty">{t('lay.none')}</p> : view === '3d' ? (
         <Suspense fallback={<p className="empty">{t('lay.loading3d')}</p>}>
-          <Scene3D items={drawn} selected={selected} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
+          <Scene3D items={drawn} selected={selected} realFov={realFov} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
         </Suspense>
       ) : (
-        <Plan items={drawn} view={view} showLabels={showLabels} showFov={showFov} selected={selected} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
+        <Plan items={drawn} view={view} resetKey={`${project.name}|${view}`} fitNonce={fitNonce} showLabels={showLabels} showFov={showFov} realFov={realFov} selected={selected} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
       )}
-      <div className="layout-info">
-        {view === 'top' && (
-          <p className="legend"><span className="sw fov-full" /> {t('lay.fov')} <span className="sw fov-used" /> {t('lay.used')} <span className="muted">· {t('lay.range')} {t('lay.range90')} / {t('lay.range10')} · {t('lay.noRangeHint')}</span></p>
-        )}
-        <p className="muted small">{t('lay.centred')}</p>
-        {sel && (
-          <p>
-            <b>{t('lay.selected')}:</b> {sel.name} <span className="muted">({typeLabel(t, sel.type)})</span> · {t('lay.pose')} x {Math.round(sel.pose.x)}, y {Math.round(sel.pose.y)}, z {Math.round(sel.pose.z)} mm, yaw {Math.round(sel.pose.yaw)}°
-            {sel.fov && <> · {t('lay.fov')} {sel.fov.start}° … {sel.fov.end}°{sel.fov.usedStart !== undefined && ` (${sel.fov.usedStart}° … ${sel.fov.usedEnd}°)`}{sel.fov.range90 ? ` · ${sel.fov.range90 / 1000} m` : ` · ${t('lay.noRange')}`}</>}
-          </p>
-        )}
-        {unplaced.length > 0 && <p className="muted small">{t('lay.unplaced', { names: unplaced.map((i) => i.name).join(', ') })}</p>}
-      </div>
+      {showInfo && (
+        <div className="layout-info">
+          {view === 'top' && (
+            <p className="legend"><span className="sw fov-full" /> {t('lay.fov')} <span className="sw fov-used" /> {t('lay.used')} <span className="muted">· {t('lay.range')} {t('lay.range90')} / {t('lay.range10')} · {t('lay.noRangeHint')}</span></p>
+          )}
+          <p className="muted small">{t('lay.centred')}</p>
+          {sel && (
+            <p>
+              <b>{t('lay.selected')}:</b> {sel.name} <span className="muted">({typeLabel(t, sel.type)})</span> · {t('lay.pose')} x {Math.round(sel.pose.x)}, y {Math.round(sel.pose.y)}, z {Math.round(sel.pose.z)} mm, yaw {Math.round(sel.pose.yaw)}°
+              {sel.fov && <> · {t('lay.fov')} {sel.fov.start}° … {sel.fov.end}°{sel.fov.usedStart !== undefined && ` (${sel.fov.usedStart}° … ${sel.fov.usedEnd}°)`}{sel.fov.range90 ? ` · ${sel.fov.range90 / 1000} m` : ` · ${t('lay.noRange')}`}</>}
+            </p>
+          )}
+          {unplaced.length > 0 && <p className="muted small">{t('lay.unplaced', { names: unplaced.map((i) => i.name).join(', ') })}</p>}
+        </div>
+      )}
     </div>
   );
 }

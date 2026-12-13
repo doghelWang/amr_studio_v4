@@ -80,6 +80,17 @@ describe('layout', () => {
     setAttr(p, front, 'struct/parentNodeUuid', uuidOf(back.comp));
     expect(Number.isFinite(absolutePose(p, back).x)).toBe(true);
   });
+  it('asymmetric chassis head/tail offsets shift the chassis box relative to the motion centre', () => {
+    const p = open('mq-q3');
+    const ch = findModule(p, 'chassis_diff')!;
+    setAttr(p, ch, 'private/motionCenterAttr/headOffset(Idle)', 151);
+    setAttr(p, ch, 'private/motionCenterAttr/tailOffset(Idle)', 760);
+    const items = layoutItems(p);
+    const body = items.find((i) => i.type === 'chassis')!;
+    expect(body.boxOffset).toEqual({ x: (151 - 760) / 2, y: 0, z: body.shape!.h / 2 });
+    const wheel = items.find((i) => i.type === 'driveWheel')!;
+    expect(wheel.wheelRadius).toBe(90);
+  });
 });
 
 describe('interface matrix rows', () => {

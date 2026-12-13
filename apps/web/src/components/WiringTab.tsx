@@ -7,6 +7,7 @@ import {
 import { useT } from '../i18n';
 import { idOf, useStore } from '../store';
 import { InlineField } from './InlineField';
+import { WiringGraph } from './WiringGraph';
 
 const BUS_TYPES = new Set(['CAN', 'RS485', 'RS422', 'ETH']);
 const show = (v: unknown) => (v === undefined || v === '' ? '—' : String(v));
@@ -174,15 +175,33 @@ function Matrix() {
 
 export function WiringTab() {
   const t = useT();
-  const [view, setView] = useState<'buses' | 'matrix'>('buses');
+  const uiMode = useStore((s) => s.uiMode);
+  const [view, setView] = useState<'graph' | 'buses' | 'matrix'>(() => (uiMode === 'cockpit' ? 'graph' : 'buses'));
   return (
     <div className="wiring">
       <div className="seg" role="tablist">
+        <button role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'on' : ''} onClick={() => setView('graph')}>{t('wir.view.graph')}</button>
         <button role="tab" aria-selected={view === 'buses'} className={view === 'buses' ? 'on' : ''} onClick={() => setView('buses')}>{t('wir.view.buses')}</button>
         <button role="tab" aria-selected={view === 'matrix'} className={view === 'matrix' ? 'on' : ''} onClick={() => setView('matrix')}>{t('wir.view.matrix')}</button>
       </div>
-      <Connect />
-      {view === 'buses' ? <Buses /> : <Matrix />}
+      {view === 'graph' ? (
+        <>
+          <Connect />
+          <WiringGraph />
+        </>
+      ) : (
+        <>
+          <Connect />
+          {view === 'buses' ? (
+            <>
+              <WiringGraph compact />
+              <Buses />
+            </>
+          ) : (
+            <Matrix />
+          )}
+        </>
+      )}
     </div>
   );
 }
