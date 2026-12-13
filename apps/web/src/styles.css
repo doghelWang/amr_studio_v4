@@ -220,6 +220,26 @@ h3.sub { margin: 20px 0 10px; font-size: 15px; }
 .dims label { display: grid; gap: 4px; color: var(--muted); }
 .pairs td:first-child { width: 40%; }
 .train table { margin-bottom: 4px; }
+.perf-body { padding: 10px 14px 14px; display: grid; gap: 10px; }
+.perf-grid { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: end; }
+.perf-grid label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.perf-grid label.warn input { border-color: var(--warning); }
+.perf-adv { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.perf-adv summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.perf-adv .perf-grid { margin-top: 8px; }
+.perf-missing { margin: 0; font-size: 13px; color: var(--warning); }
+.perf-table { width: 100%; }
+.perf-table th:first-child, .perf-table td:first-child { width: 28px; text-align: center; }
+.perf-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.perf-lead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0; }
+.perf-method { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; display: grid; gap: 8px; }
+.perf-method-head { display: flex; justify-content: space-between; align-items: center; }
+.perf-method h4, .perf-method h5 { margin: 0; font-size: 13px; }
+.perf-rules { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.perf-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 13px; }
+.perf-facts dt { color: var(--muted); }
+.perf-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.perf-steps td:first-child, .perf-steps th:first-child { width: auto; text-align: left; }
 
 /* ───────── functions ───────── */
 .instance { border-top: 1px solid var(--surface-2); padding: 6px 0 2px; }

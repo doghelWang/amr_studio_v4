@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import YAML from 'yaml';
 import { z } from 'zod';
 import {
-  applyOps, buses, compileSpec, diffProjects, extractSpec, findModule, ifaceValue, instances, interfacesOf, links, mainTypeOf,
+  applyOps, buildPerformanceOps, buses, compileSpec, diffProjects, estimateChassisPerformance, extractSpec, findModule, ifaceValue, instances, interfacesOf, links, mainTypeOf,
   modules, nameOf, openCmodel, portLabel, productOf, reviewList, rows, RULES, slots, subTypeOf, validate, vendorOf, checkShape,
   type AmrSpec, type Level, type Op, type Project, type Provenance, type Source,
 } from '@amr/core';
@@ -381,6 +381,43 @@ export function createServer(ws: Workspace, opts: ServerOptions = {}): McpServer
     const d = diffProjects(pa, pb);
     const changes = d.modules.flatMap((m) => m.changes.map((c) => ({ module: m.module, ...c })));
     return ok(`${d.total} difference(s)`, { onlyInA: d.removed, onlyInB: d.added, changes: changes.slice(0, limit), functions: d.functions.slice(0, limit), capabilityLibrary: d.abilities.length, otherFiles: d.files });
+  }));
+
+  server.registerTool('estimate_performance', {
+    title: 'Estimate chassis performance',
+    description: 'Calculate recommended chassis speeds, accelerations, decelerations and rotation limits (Idle & Full Load) from self weight, payload, wheels and motors. Read-only: returns a preview and ready-to-apply ops for edit_model.',
+    inputSchema: {
+      self_weight_kg: z.number().positive().optional().describe('vehicle self weight in kg (defaults to chassis selfWeight)'),
+      load_weight_kg: z.number().min(0).optional().describe('payload weight in kg (defaults to chassis totalLoadWeight)'),
+      climbing_angle_deg: z.number().min(0).max(45).optional().describe('max climbing angle in degrees'),
+      motor_torque_nm: z.number().positive().optional().describe('rated torque per driving motor in N·m when the model has torque = 0'),
+      friction: z.number().positive().max(1.5).optional().describe('floor static friction coefficient μ (default 0.4)'),
+      cargo_friction: z.number().positive().max(1.5).optional().describe('cargo slip friction coefficient μ_cargo (default 0.25)'),
+      efficiency: z.number().positive().max(1).optional().describe('mechanical transmission efficiency η (default 0.88)'),
+      use_peak_torque: z.boolean().optional().describe('scale driving torque by motor overCurrCoef for peak acceleration'),
+    },
+    annotations: { readOnlyHint: true },
+  }, guard(async (args: {
+    self_weight_kg?: number; load_weight_kg?: number; climbing_angle_deg?: number; motor_torque_nm?: number;
+    friction?: number; cargo_friction?: number; efficiency?: number; use_peak_torque?: boolean;
+  }) => {
+    const c = await cur();
+    const est = estimateChassisPerformance(c.project, {
+      selfWeightKg: args.self_weight_kg,
+      loadWeightKg: args.load_weight_kg,
+      climbingAngleDeg: args.climbing_angle_deg,
+      motorTorqueNm: args.motor_torque_nm,
+    }, {
+      ...(args.friction !== undefined ? { friction: args.friction } : {}),
+      ...(args.cargo_friction !== undefined ? { cargoFriction: args.cargo_friction } : {}),
+      ...(args.efficiency !== undefined ? { transmissionEfficiency: args.efficiency } : {}),
+      ...(args.use_peak_torque !== undefined ? { usePeakTorque: args.use_peak_torque } : {}),
+    });
+    const ops = buildPerformanceOps(c.project, est);
+    return ok(
+      `Estimated ${est.items.length} chassis parameter(s)${est.missing.length ? ` (missing: ${est.missing.join(', ')})` : ''}`,
+      { ...est, ops } as unknown as Json,
+    );
   }));
 
   server.registerTool('open_in_studio', {

@@ -4,6 +4,7 @@ export * from './codec/cmodel';
 export * from './model/view';
 export * from './model/edit';
 export * from './model/vehicle';
+export * from './model/dynamics';
 export * from './catalog/index';
 export * from './validate/index';
 export * from './diff/index';

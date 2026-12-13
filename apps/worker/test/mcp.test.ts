@@ -52,7 +52,7 @@ describe('remote MCP endpoint', () => {
     expect(put.status).toBe(200);
 
     const { call, client } = await connect(env, `https://amr.example/mcp/${TOKEN}`, {}); // token in the URL
-    expect((await client.listTools()).tools.length).toBe(24);
+    expect((await client.listTools()).tools.length).toBe(25);
     await call('add_reference', { path: 'mq-q3' });
     const [, refs] = await call('list_references');
     expect(refs).toEqual([{ name: 'mq-q3', modules: 31 }]);

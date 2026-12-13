@@ -6,6 +6,7 @@ import {
 import { useT } from '../i18n';
 import { idOf, useStore } from '../store';
 import { InlineField } from './InlineField';
+import { PerformanceCalculator } from './PerformanceCalculator';
 import { Field } from './PropertiesTab';
 
 /** "(Idle)" and "(Full Load)" variants of one parameter, shown side by side. */
@@ -64,6 +65,8 @@ export function ChassisTab() {
           </div>
         ) : <p className="muted pad">{t('ch.noShape')}</p>}
       </section>
+
+      <PerformanceCalculator />
 
       {data.groups.map(({ group, rows: list }) => {
         const pairs = pairRows(list);

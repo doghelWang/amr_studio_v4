@@ -39,7 +39,7 @@ beforeAll(async () => {
 describe('server surface', () => {
   it('lists tools, resources and the interview prompt', async () => {
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-    expect(tools).toEqual(['add_reference', 'apply_spec', 'check_spec', 'confirm_values', 'describe_model', 'diff_models', 'edit_model', 'export_model', 'extract_spec', 'find_params', 'get_module', 'get_template', 'history', 'list_function_slots', 'list_models', 'list_references', 'new_model', 'open_in_studio', 'open_model', 'review_values', 'save_model', 'search_catalog', 'undo', 'validate']);
+    expect(tools).toEqual(['add_reference', 'apply_spec', 'check_spec', 'confirm_values', 'describe_model', 'diff_models', 'edit_model', 'estimate_performance', 'export_model', 'extract_spec', 'find_params', 'get_module', 'get_template', 'history', 'list_function_slots', 'list_models', 'list_references', 'new_model', 'open_in_studio', 'open_model', 'review_values', 'save_model', 'search_catalog', 'undo', 'validate']);
     expect((await client.listResources()).resources.map((r) => r.uri).sort()).toEqual(['amr://catalog', 'amr://rules', 'amr://spec-schema']);
     const prompt = await client.getPrompt({ name: 'new_amr', arguments: { name: 'X1' } });
     expect((prompt.messages[0].content as { text: string }).text).toContain('Never fill in a value without telling me');
@@ -202,5 +202,15 @@ assumed: [laser-Front.pose.x]
     const s = YAML.parse(r.spec);
     expect(s.modules).toHaveLength(31);
     expect(r.notes).toEqual([]);
+  });
+
+  it('estimate_performance returns preview items and ready-to-apply ops', async () => {
+    await call('open_model', { model: 'mq-q3', as: 'perf-demo' });
+    const [, est] = await call('estimate_performance', { self_weight_kg: 140, load_weight_kg: 500, motor_torque_nm: 2.5 });
+    expect(est.missing).toEqual([]);
+    expect(est.items.length).toBeGreaterThan(8);
+    expect(est.ops.length).toBeGreaterThan(8);
+    const [, applied] = await call('edit_model', { ops: est.ops });
+    expect(applied.errors).toBe(0);
   });
 });

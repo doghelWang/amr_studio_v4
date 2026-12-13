@@ -45,7 +45,7 @@ const tools = [
   ['check_spec', 'Dry-run a spec'], ['apply_spec', 'Build a model from a spec'], ['extract_spec', 'Describe a model as a spec'],
   ['edit_model', 'Batch edits, all or nothing'], ['confirm_values', 'Record values the user confirmed'], ['describe_model', 'Overview of a model'],
   ['get_module', 'Parameters of one module'], ['find_params', 'Search parameters'], ['validate', 'Check a model'], ['review_values', 'Values to confirm'],
-  ['diff_models', 'Semantic diff of two models'], ['open_in_studio', 'Open a model in the local AMR Studio web UI'],
+  ['diff_models', 'Semantic diff of two models'], ['estimate_performance', 'Estimate chassis speeds and accelerations from mass and drive train'], ['open_in_studio', 'Open a model in the local AMR Studio web UI'],
 ].map(([name, description]) => ({ name, description }));
 
 const manifest = {
