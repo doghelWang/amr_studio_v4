@@ -6,7 +6,7 @@ import type { Project } from '../codec/cmodel';
 import { checkReference, instances } from '../functions/index';
 import { compatiblePorts } from '../model/edit';
 import { DataType } from '../proto/index';
-import { absolutePose, fovOf } from '../model/vehicle';
+import { absolutePose, drivingMotorParts, driveTrains, fovOf } from '../model/vehicle';
 import {
   bindings, buses, get, getNum, ifaceValue, interfacesOf, links, mainTypeOf, modules, nameOf, portIndex, portLabel,
   poseOf, rows, subTypeOf, uuidOf, type ModuleRef, type Port,
@@ -443,7 +443,7 @@ export const RULES: Rule[] = [
   },
   {
     id: 'chassis.speed', level: 'warning', scope: 'vehicle', title: 'Maximum speed is reachable by the drive train',
-    check: ({ mods }) => {
+    check: ({ p, mods }) => {
       const out: Out = [];
       const chassis = mods.find((m) => mainTypeOf(m.comp) === 'chassis');
       if (!chassis) return out;
@@ -453,7 +453,8 @@ export const RULES: Rule[] = [
       const radius = Math.max(...wheels.map((w) => numAt(w, /\/wheelRadius$/) ?? 0));
       // the motors the wheels name (relateMotor, a module reference); vendor files group them with the wheel or apart
       // (10001/10003, diff-2lidar), so the group is only a fallback for wheels that name none
-      const named = new Set(wheels.flatMap((w) => rows(w.comp).filter((r) => r.el.type === DataType.FIXED_E && r.el.string_fix).map((r) => r.el.string_fix!)));
+      // only motors that drive a wheel: a steer wheel's steering motor (relateRotMotor) does not set the travel speed
+      const named = new Set(driveTrains(p).flatMap((t) => drivingMotorParts(t).map((part) => part.name)));
       const groups = new Set(wheels.map((w) => w.group));
       const motors = mods.filter(isMotor).filter((m) => named.has(nameOf(m.comp)));
       for (const motor of motors.length ? motors : mods.filter((m) => isMotor(m) && groups.has(m.group))) {

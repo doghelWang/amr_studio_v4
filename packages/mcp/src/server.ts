@@ -385,7 +385,7 @@ export function createServer(ws: Workspace, opts: ServerOptions = {}): McpServer
 
   server.registerTool('estimate_performance', {
     title: 'Estimate chassis performance',
-    description: 'Calculate recommended chassis speeds, accelerations, decelerations and rotation limits (Idle & Full Load) from self weight, payload, wheels and motors. Read-only: returns a preview and ready-to-apply ops for edit_model.',
+    description: 'Calculate recommended chassis speeds, accelerations, decelerations and rotation limits (Idle & Full Load) from self weight, payload, wheels and motors. Read-only: returns a preview and ops for edit_model. The figures rest on assumed physics (floor friction, efficiency, …), so apply the ops only after showing them to the user, with edit_model source "assumed": they must then be confirmed before a final save. Items listed in "missing" are not estimated (nothing is guessed).',
     inputSchema: {
       self_weight_kg: z.number().positive().optional().describe('vehicle self weight in kg (defaults to chassis selfWeight)'),
       load_weight_kg: z.number().min(0).optional().describe('payload weight in kg (defaults to chassis totalLoadWeight)'),
@@ -415,8 +415,9 @@ export function createServer(ws: Workspace, opts: ServerOptions = {}): McpServer
     });
     const ops = buildPerformanceOps(c.project, est);
     return ok(
-      `Estimated ${est.items.length} chassis parameter(s)${est.missing.length ? ` (missing: ${est.missing.join(', ')})` : ''}`,
-      { ...est, ops } as unknown as Json,
+      `Estimated ${est.items.length} chassis parameter(s)${est.missing.length ? ` (missing: ${est.missing.join(', ')})` : ''}. `
+        + 'To apply: edit_model with these ops and source "assumed", after the user has seen them.',
+      { ...est, ops, applyWith: { source: 'assumed' } } as unknown as Json,
     );
   }));
 

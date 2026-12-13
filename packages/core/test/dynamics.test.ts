@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { readCmodel } from '../src/node';
 import {
-  applyOps, buildPerformanceOps, estimateChassisPerformance, extractDynamicsInputs,
-  findModule, getNum, nameOf, openCmodel, saveCmodel, validate,
+  applyOps, buildPerformanceOps, drivingMotorParts, estimateChassisPerformance, extractDynamicsInputs,
+  findModule, getNum, nameOf, openCmodel, saveCmodel, setAttr, validate, type DriveTrain,
 } from '../src/index';
 
 describe('chassis dynamics estimator', () => {
@@ -55,18 +55,39 @@ describe('chassis dynamics estimator', () => {
     expect(rotDecCapped.recommended).toBeLessThan(210);
   });
 
-  it('adapts angular units automatically (rad/s2 in diff-2lidar vs °/s2 in mq-q3)', () => {
-    const pRad = readCmodel('fixtures/diff-2lidar.cmodel');
-    const eRad = estimateChassisPerformance(pRad, { selfWeightKg: 200, loadWeightKg: 500, motorTorqueNm: 3 });
-    const radItem = eRad.items.find((x) => x.id === 'avoidRotMaxAngDec.idle')!;
-    expect(radItem.unit).toBe('rad/s2');
-    expect(radItem.recommended).toBeLessThan(30);
+  it('proposes no value for a rotation field whose unit label disagrees with its siblings (diff-2lidar)', () => {
+    // diff-2lidar: avoidRotMaxAngDec "rad/s2" = 500 beside seven °/s fields; 500 rad/s² would be ~28 600 °/s².
+    // Which unit the firmware reads cannot be told from the file, and a value in the wrong one is off by 57×.
+    const eRad = estimateChassisPerformance(readCmodel('fixtures/diff-2lidar.cmodel'), { selfWeightKg: 200, loadWeightKg: 500, motorTorqueNm: 3 });
+    expect(eRad.items.find((x) => x.id.startsWith('avoidRotMaxAngDec'))).toBeUndefined();
+    expect(eRad.missing).toContain('angularUnit');
+    expect(eRad.items.find((x) => x.id === 'rotateMaxAngDeceleration.idle')!.unit).toBe('°/s2'); // the consistent ones still are
 
-    const pDeg = readCmodel('fixtures/mq-q3.cmodel');
-    const eDeg = estimateChassisPerformance(pDeg, { motorTorqueNm: 3 });
+    const eDeg = estimateChassisPerformance(readCmodel('fixtures/mq-q3.cmodel'), { motorTorqueNm: 3 });
     const degItem = eDeg.items.find((x) => x.id === 'avoidRotMaxAngDec.idle')!;
     expect(degItem.unit).toBe('°/s2');
     expect(degItem.recommended).toBeGreaterThan(30);
+    expect(eDeg.missing).not.toContain('angularUnit');
+  });
+
+  it('a steer wheel is driven by its walking motor, not its steering motor (listed first)', () => {
+    const part = (role: string, name: string) => ({ role, name, path: `private/x/${role}`, module: { comp: {} } as never, wired: [] });
+    const train = { wheel: {} as never, params: [], parts: [part('relatedEncode', 'enc'), part('relateRotMotor', 'steer-M'), part('relateWalkMotor', 'walk-M')] } as DriveTrain;
+    expect(drivingMotorParts(train).map((x) => x.name)).toEqual(['walk-M']);
+    const diff = { wheel: {} as never, params: [], parts: [part('relateMotor', 'motor_L')] } as DriveTrain;
+    expect(drivingMotorParts(diff).map((x) => x.name)).toEqual(['motor_L']);
+  });
+
+  it('without a footprint there is no inertia: rotation limits are missing, not computed from invented dimensions', () => {
+    const p = readCmodel('fixtures/mq-q3.cmodel');
+    const ch = findModule(p, extractDynamicsInputs(p).chassisName!)!;
+    for (const k of ['headOffset(Idle)', 'tailOffset(Idle)', 'leftOffset(Idle)', 'rightOffset(Idle)']) setAttr(p, ch, `private/motionCenterAttr/${k}`, 0);
+    ch.comp.general_attr!.module_shape = undefined as never;
+    const e = estimateChassisPerformance(p, { motorTorqueNm: 3 });
+    expect(e.missing).toContain('footprint');
+    expect(e.items.filter((x) => /^rotateMaxAngAcc|^rotateMaxAngDec|^avoidRotMaxAngDec|^rotateDiameter/.test(x.id))).toEqual([]);
+    expect(e.items.some((x) => x.id === 'maxSpeed.idle')).toBe(true); // what does not need it is still estimated
+    expect(e.summary.inertiaIdleKgM2).toBeUndefined();
   });
 
   it('builds valid Ops that apply cleanly through applyOps and survive save/reopen', () => {

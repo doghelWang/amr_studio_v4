@@ -95,6 +95,14 @@ export function driveTrains(p: Project): DriveTrain[] {
   });
 }
 
+/**
+ * The parts that drive the wheel: motors it names, except a steer wheel's steering motor (relateRotMotor; the vendor
+ * lists it before relateWalkMotor). Differential wheels name relateMotor, double units relateLeft/RightMotor.
+ */
+export function drivingMotorParts(t: DriveTrain): DrivePart[] {
+  return t.parts.filter((part) => part.module && /motor/i.test(part.role) && !/rotmotor|steermotor/i.test(part.role));
+}
+
 const BUS = /^(CAN|ETH|RS485|RS232|RS422|SERIAL|UART|USB)_?\d*/;
 const isBus = (via: string) => via.split('↔').some((k) => BUS.test(k));
 

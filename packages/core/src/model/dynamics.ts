@@ -5,7 +5,7 @@
  */
 import type { Project } from '../codec/cmodel';
 import type { Op } from './batch';
-import { absolutePose, driveTrains } from './vehicle';
+import { absolutePose, drivingMotorParts, driveTrains } from './vehicle';
 import { mainTypeOf, modules, nameOf, rows, shapeOf, type AttrRow, type ModuleRef } from './view';
 
 const G = 9.81;
@@ -55,7 +55,11 @@ export type MissingField =
   | 'motorRpm'
   | 'gearRatio'
   | 'motorTorque'
-  | 'wheelGeometry';
+  | 'wheelGeometry'
+  /** no footprint (shape or offsets): rotational inertia, and with it the rotation limits, cannot be computed */
+  | 'footprint'
+  /** a rotation field's unit disagrees with the other rotation fields of the chassis: no value is proposed for it */
+  | 'angularUnit';
 
 export type LimitingFactor =
   | 'motorSpeed'
@@ -178,8 +182,8 @@ export function extractDynamicsInputs(p: Project): DynamicsInputs {
   const wheels: WheelDriveInput[] = trains.map((t) => {
     const wRows = rows(t.wheel.comp);
     const radius = posNum(numRow(wRows, /^wheelRadius$/));
-    const motorPart = t.parts.find((part) => part.module && !part.module.comp.bool_disable && /motor/i.test(part.role))
-      ?? t.parts.find((part) => part.module && !part.module.comp.bool_disable);
+    // the motor that drives the wheel: a steer wheel also names its steering motor (relateRotMotor), listed first
+    const motorPart = drivingMotorParts(t).find((part) => !part.module!.comp.bool_disable);
     const motor: ModuleRef | undefined = motorPart?.module;
     const mRows = motor ? rows(motor.comp) : [];
     const pose = absolutePose(p, t.wheel);
@@ -373,10 +377,20 @@ export function estimateChassisPerformance(
 
   // 3. Angular speed & angular acceleration/deceleration (auto-adapting °/s vs rad/s units)
   const leverM = effectiveLeverMm ? effectiveLeverMm / 1000 : undefined;
+  // The rotation fields of one chassis share a unit family. A field labelled otherwise (diff-2lidar: avoidRotMaxAngDec
+  // "rad/s2" = 500 beside seven °/s fields; 500 rad/s² would be ~28 600 °/s²) has a label that cannot be trusted, and a
+  // value written in the wrong unit would be off by 57×: no value is proposed for it.
+  const angularRows = chRows.filter((r) => /^(rotateMaxAng|avoidRotMaxAng)/.test(r.key) && r.unit);
+  const radCount = angularRows.filter((r) => isRadUnit(r.unit)).length;
+  const majorityRad = radCount * 2 > angularRows.length;
   const pushAngular = (id: string, rowRe: RegExp, load: 'idle' | 'full', radVal: number, limiter: LimitingFactor, formula: string) => {
     const r = numRow(chRows, rowRe);
     if (!r) return;
     const useRad = isRadUnit(r.unit);
+    if (angularRows.length > 1 && useRad !== majorityRad && radCount > 0 && radCount < angularRows.length) {
+      if (!missing.includes('angularUnit')) missing.push('angularUnit');
+      return;
+    }
     push(id, rowRe, load, useRad ? radVal : toDeg(radVal), limiter, formula, useRad ? 'one' : 'int');
   };
 
@@ -389,16 +403,18 @@ export function estimateChassisPerformance(
 
   const hHalf = Math.max(raw.footprint.head ?? 0, raw.footprint.tail ?? 0);
   const wHalf = Math.max(raw.footprint.left ?? 0, raw.footprint.right ?? 0);
-  const lMm = (raw.footprint.l ?? ((raw.footprint.head ?? 0) + (raw.footprint.tail ?? 0))) || 1000;
-  const wMm = (raw.footprint.w ?? ((raw.footprint.left ?? 0) + (raw.footprint.right ?? 0))) || 800;
-  const outerRadiusMm = hHalf > 0 && wHalf > 0 ? Math.hypot(hHalf, wHalf) : Math.hypot(lMm / 2, wMm / 2);
-  const inertiaOf = (massKg: number) => (massKg * ((lMm / 1000) ** 2 + (wMm / 1000) ** 2)) / 12;
+  // footprint from the model only (shape, else offsets); without one there is no inertia: missing, not guessed
+  const lMm = raw.footprint.l || (raw.footprint.head ?? 0) + (raw.footprint.tail ?? 0) || undefined;
+  const wMm = raw.footprint.w || (raw.footprint.left ?? 0) + (raw.footprint.right ?? 0) || undefined;
+  const outerRadiusMm = hHalf > 0 && wHalf > 0 ? Math.hypot(hHalf, wHalf) : lMm && wMm ? Math.hypot(lMm / 2, wMm / 2) : undefined;
+  if (chassis && (!lMm || !wMm)) missing.push('footprint');
+  const inertiaOf = (massKg: number) => (lMm && wMm ? (massKg * ((lMm / 1000) ** 2 + (wMm / 1000) ** 2)) / 12 : undefined);
   const inertiaIdleKgM2 = selfWeightKg !== undefined ? inertiaOf(selfWeightKg) : undefined;
   const inertiaFullKgM2 = totalWeightKg !== undefined ? inertiaOf(totalWeightKg) : undefined;
 
   const angularDynamics = (massKg: number, dyn: NonNullable<ReturnType<typeof linearDynamics>>, gripN: number, isFull: boolean) => {
-    if (!leverM || driveForceN === undefined) return undefined;
     const inertia = inertiaOf(massKg);
+    if (!leverM || driveForceN === undefined || inertia === undefined || outerRadiusMm === undefined) return undefined;
     const outerM = outerRadiusMm / 1000;
     const torqueUsable = Math.min(driveForceN, gripN) * leverM;
     const torqueGrip = gripN * leverM;
@@ -462,7 +478,7 @@ export function estimateChassisPerformance(
       drivenWheels: raw.wheels.length,
       minWheelRadiusMm,
       effectiveLeverMm,
-      outerRadiusMm: round1(outerRadiusMm),
+      outerRadiusMm: outerRadiusMm !== undefined ? round1(outerRadiusMm) : undefined,
       inertiaIdleKgM2: inertiaIdleKgM2 !== undefined ? round1(inertiaIdleKgM2) : undefined,
       inertiaFullKgM2: inertiaFullKgM2 !== undefined ? round1(inertiaFullKgM2) : undefined,
       theoreticalSpeedMmS: theoreticalSpeedMmS !== undefined ? round1(theoreticalSpeedMmS) : undefined,

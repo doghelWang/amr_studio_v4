@@ -51,7 +51,7 @@ try {
     const i = t.indexOf('\n');
     return [i < 0 ? t : t.slice(0, i), i < 0 ? undefined : JSON.parse(t.slice(i + 1))];
   };
-  assert.equal((await client.listTools()).tools.length, 24);
+  assert.equal((await client.listTools()).tools.length, 25);
   await call('add_reference', { path: 'mq-q3' });
   const [, built] = await call('apply_spec', { spec: {
     amr: 'WORKERD-DEMO', base: 'mq-q3', clear: true,
@@ -68,7 +68,7 @@ try {
   assert.match(title, /WORKERD-DEMO.*cloudflare-worker/);
   const [, golden] = await call('extract_spec', { model: 'mq-q3', reference: 'mq-q3' });
   assert.deepEqual(golden.notes, []);
-  step(`24 tools; spec built in workerd (${built.modules} modules, 0 errors); extraction works`);
+  step(`25 tools; spec built in workerd (${built.modules} modules, 0 errors); extraction works`);
   const [open] = await call('open_in_studio');
   const address = open.replace(/^Open /, '');
   assert.equal(address, `${base}/?model=WORKERD-DEMO`);
