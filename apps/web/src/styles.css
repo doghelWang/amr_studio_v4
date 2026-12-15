@@ -413,6 +413,20 @@ h3.sub { margin: 20px 0 10px; font-size: 15px; }
 .legend .sw.fov-full { opacity: .2; } .legend .sw.fov-used { opacity: .45; }
 .plan .safety-box rect { fill: var(--warning); fill-opacity: .06; stroke: var(--warning); stroke-width: 1.6px; stroke-dasharray: 8 5; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
 .plan .safety-box text { fill: var(--warning); font-weight: 600; pointer-events: none; }
+.plan { position: relative; }
+.plan svg.measuring { cursor: crosshair; }
+.plan svg.measuring .mod rect, .plan svg.measuring .mod circle { cursor: crosshair; }
+.plan .measure { pointer-events: none; }
+.plan .measure .m-line { stroke: var(--error); stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
+.plan .measure .m.live .m-line { stroke-dasharray: 6 4; }
+.plan .measure .m-leader { stroke: var(--error); stroke-width: 1px; stroke-opacity: .6; vector-effect: non-scaling-stroke; }
+.plan .measure .m-tag { fill: var(--surface); fill-opacity: .92; stroke: var(--error); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.plan .measure .m-len { fill: var(--error); font-weight: 700; font-variant-numeric: tabular-nums; }
+.plan .measure .m-parts { fill: var(--muted); font-variant-numeric: tabular-nums; }
+.plan .measure .m-end { fill: var(--error); }
+.plan .measure .m-snap { fill: none; stroke: var(--error); stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
+.plan .measure .m-snap-tag { fill: var(--error); }
+.plan .measure-hint { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-size: 12px; pointer-events: none; }
 .layout-info .sw.safety { width: 14px; height: 10px; display: inline-block; border: 1.6px dashed var(--warning); border-radius: 2px; vertical-align: -1px; }
 .scene3d { min-height: 460px; height: 100%; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
 

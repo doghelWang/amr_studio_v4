@@ -114,8 +114,37 @@ function placeLabels(items: LayoutItem[], view: Exclude<View, '3d'>, font: numbe
   return out;
 }
 
-function Plan({ items, boxes, view, resetKey, fitNonce, showLabels, showFov, realFov, selected, onPick, onOpen, onOpenBox }: {
-  items: LayoutItem[]; boxes: SafetyBox[]; onOpenBox: () => void; view: Exclude<View, '3d'>; resetKey: string; fitNonce: number; showLabels: boolean; showFov: boolean; realFov: boolean; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void;
+type Pt = { u: number; v: number };
+/** A point worth snapping a measurement to, with what it is (shown while hovering). */
+interface Snap extends Pt { what: string }
+
+/** Corners, edge midpoints and centres of every outline (and of the avoidance boxes), plus the origin. */
+function snapPoints(items: LayoutItem[], boxes: SafetyBox[], view: Exclude<View, '3d'>, boxName: string): Snap[] {
+  const out: Snap[] = [{ u: 0, v: 0, what: 'origin' }];
+  const rect = (cx: number, cy: number, a: number, b: number, rot: number, name: string) => {
+    const c = Math.cos(rad(rot)), s = Math.sin(rad(rot));
+    const at = (du: number, dv: number, what: string) => out.push({ u: cx + du * c - dv * s, v: cy + du * s + dv * c, what: `${name} · ${what}` });
+    at(0, 0, 'centre');
+    for (const [du, dv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) at((du * a) / 2, (dv * b) / 2, 'corner');
+    for (const [du, dv] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) at((du * a) / 2, (dv * b) / 2, 'edge');
+  };
+  for (const it of items) {
+    const o = outline(it, view);
+    if (!o) continue;
+    if (o.kind === 'circle') {
+      out.push({ u: o.cx, v: o.cy, what: `${it.name} · centre` });
+      for (const [du, dv] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) out.push({ u: o.cx + du * o.r!, v: o.cy + dv * o.r!, what: `${it.name} · edge` });
+    } else rect(o.cx, o.cy, o.a!, o.b!, o.rot ?? 0, it.name);
+  }
+  for (const b of boxes) {
+    const o = boxOutline(b, view);
+    rect(o.cx, o.cy, o.a, o.b, 0, boxName);
+  }
+  return out;
+}
+
+function Plan({ items, boxes, view, resetKey, fitNonce, showLabels, showFov, realFov, selected, onPick, onOpen, onOpenBox, measure, clearNonce }: {
+  items: LayoutItem[]; boxes: SafetyBox[]; onOpenBox: () => void; measure: boolean; clearNonce: number; view: Exclude<View, '3d'>; resetKey: string; fitNonce: number; showLabels: boolean; showFov: boolean; realFov: boolean; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void;
 }) {
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
@@ -153,6 +182,41 @@ function Plan({ items, boxes, view, resetKey, fitNonce, showLabels, showFov, rea
   }, []);
   const drag = useRef<{ x: number; y: number; box: typeof box } | null>(null);
 
+  // ── measuring: click two points; points snap to corners, edge midpoints and centres; Shift keeps it level/plumb
+  const [marks, setMarks] = useState<{ a: Pt; b: Pt }[]>([]);
+  const [pending, setPending] = useState<Pt | null>(null);
+  const [hover, setHover] = useState<Snap | null>(null);
+  useEffect(() => { setMarks([]); setPending(null); setHover(null); }, [resetKey, clearNonce]);
+  useEffect(() => { if (!measure) { setPending(null); setHover(null); } }, [measure]);
+  useEffect(() => {
+    if (!measure) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { if (pending) setPending(null); else setMarks([]); }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !pending) setMarks((m) => m.slice(0, -1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [measure, pending]);
+  const snaps = useMemo(() => (measure ? snapPoints(items, boxes, view, t('lay.safetyBox')) : []), [measure, items, boxes, view, t]);
+  /** Pointer position in model units (u right, v up), snapped and optionally constrained. */
+  const toModel = (e: React.PointerEvent): Snap | null => {
+    const el = svg.current;
+    const m = el?.getScreenCTM();
+    if (!el || !m) return null;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    let pt: Snap = { u: p.x, v: -p.y, what: '' };
+    const reach = (box.w / Math.max(el.clientWidth, 1)) * 10; // 10 screen pixels
+    let best = reach;
+    for (const s of snaps) {
+      const d = Math.hypot(s.u - pt.u, s.v - pt.v);
+      if (d < best) { best = d; pt = s; }
+    }
+    if (e.shiftKey && pending) {
+      pt = Math.abs(pt.u - pending.u) >= Math.abs(pt.v - pending.v) ? { ...pt, v: pending.v, what: '' } : { ...pt, u: pending.u, what: '' };
+    }
+    return pt;
+  };
+
   const onWheel = (e: React.WheelEvent) => {
     const el = svg.current!;
     const r = el.getBoundingClientRect();
@@ -185,14 +249,26 @@ function Plan({ items, boxes, view, resetKey, fitNonce, showLabels, showFov, rea
       <svg
         ref={svg} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={t(`lay.${view}`)}
         onWheel={onWheel}
+        className={measure ? 'measuring' : undefined}
         onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, box }; (e.target as Element).setPointerCapture?.(e.pointerId); }}
         onPointerMove={(e) => {
+          if (measure) setHover(toModel(e));
           const d = drag.current;
           if (!d || !svg.current) return;
           const k = d.box.w / svg.current.clientWidth;
           setBox({ ...d.box, x: d.box.x - (e.clientX - d.x) * k, y: d.box.y - (e.clientY - d.y) * k });
         }}
-        onPointerUp={() => { drag.current = null; }}
+        onPointerLeave={() => setHover(null)}
+        onPointerUp={(e) => {
+          const d = drag.current;
+          drag.current = null;
+          // a click (not a pan) places a measuring point
+          if (!measure || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
+          const p = toModel(e);
+          if (!p) return;
+          if (!pending) setPending({ u: p.u, v: p.v });
+          else { setMarks((m) => [...m, { a: pending, b: { u: p.u, v: p.v } }]); setPending(null); }
+        }}
       >
         <g transform="scale(1,-1)">
           {/* axes through the vehicle origin; in side/front views y=0 is also the z=0 ground plane */}
@@ -242,7 +318,7 @@ function Plan({ items, boxes, view, resetKey, fitNonce, showLabels, showFov, rea
             const cu = ax.u(it.pose.x, it.pose.y, it.pose.z), cv = ax.v(it.pose.x, it.pose.y, it.pose.z);
             const isWheel = it.type === 'driveWheel';
             return (
-              <g key={id} className={cls} onClick={(e) => { e.stopPropagation(); onPick(id); }} onDoubleClick={() => onOpen(id)}>
+              <g key={id} className={cls} onClick={(e) => { e.stopPropagation(); if (!measure) onPick(id); }} onDoubleClick={() => { if (!measure) onOpen(id); }}>
                 <title>{`${it.name} · ${it.type}/${it.subType} · (${Math.round(it.pose.x)}, ${Math.round(it.pose.y)}, ${Math.round(it.pose.z)}) mm`}</title>
                 {o?.kind === 'circle' && isWheel ? (
                   <>
@@ -292,9 +368,75 @@ function Plan({ items, boxes, view, resetKey, fitNonce, showLabels, showFov, rea
               );
             })}
           </g>
+          {/* measurements, topmost */}
+          <g className="measure">
+            {(() => {
+              // labels sit at the line's midpoint; one that would cover an earlier label moves up or down
+              const taken: { u: number; v: number; w: number; h: number }[] = [];
+              const all = [...marks.map((m) => ({ ...m, live: false })), ...(measure && pending && hover ? [{ a: pending, b: hover as Pt, live: true }] : [])];
+              return all.map((m, k) => {
+                const tag = measureTag(m.a, m.b, view, font);
+                if (!tag) return null;
+                let dv = 0;
+                for (const step of [0, 1, -1, 2, -2, 3, -3]) {
+                  dv = step * tag.h * 1.15;
+                  if (!taken.some((r) => Math.abs(r.u - tag.mu) < (r.w + tag.w) / 2 && Math.abs(r.v - (tag.mv + dv)) < (r.h + tag.h) / 2)) break;
+                }
+                taken.push({ u: tag.mu, v: tag.mv + dv, w: tag.w, h: tag.h });
+                return <Measure key={k} a={m.a} b={m.b} tag={tag} shift={dv} font={font} live={m.live} />;
+              });
+            })()}
+            {measure && pending && <circle cx={pending.u} cy={pending.v} r={font * 0.3} className="m-end" />}
+            {measure && hover && hover.what && (
+              <>
+                <rect x={hover.u - font * 0.35} y={hover.v - font * 0.35} width={font * 0.7} height={font * 0.7} className="m-snap" />
+                <text x={hover.u + font * 0.6} y={-hover.v - font * 0.6} fontSize={font * 0.8} transform="scale(1,-1)" className="m-snap-tag">
+                  {hover.what === 'origin' ? t('lay.mOrigin') : hover.what.replace(/ · (centre|corner|edge)$/, (_, w: string) => ` · ${t(`lay.m.${w}` as 'lay.m.centre')}`)}
+                </text>
+              </>
+            )}
+          </g>
         </g>
       </svg>
+      {measure && <div className="measure-hint">{t(pending ? 'lay.mHint2' : 'lay.mHint1')}</div>}
     </div>
+  );
+}
+
+interface Tag { main: string; parts: string; mu: number; mv: number; w: number; h: number; len: number }
+/** Text and size of a measurement's label (model units), or null for a zero-length line. */
+function measureTag(a: Pt, b: Pt, view: Exclude<View, '3d'>, font: number): Tag | null {
+  const du = b.u - a.u, dv = b.v - a.v;
+  const len = Math.hypot(du, dv);
+  if (len < 1e-6) return null;
+  const [nu, nv] = view === 'top' ? ['x', 'y'] : view === 'side' ? ['x', 'z'] : ['y', 'z'];
+  const fmt = (n: number) => `${Math.round(n)}`;
+  const main = `${fmt(len)} mm`;
+  const parts = Math.abs(du) > 0.5 && Math.abs(dv) > 0.5 ? `Δ${nu} ${fmt(Math.abs(du))} · Δ${nv} ${fmt(Math.abs(dv))}` : '';
+  const w = Math.max(main.length * 0.64, parts.length * 0.52) * font + font * 0.9;
+  const h = parts ? font * 2.3 : font * 1.35;
+  return { main, parts, mu: (a.u + b.u) / 2, mv: (a.v + b.v) / 2, w, h, len };
+}
+
+/** One measured distance: the line, its end ticks, and a label with the length and, when slanted, the two components. */
+function Measure({ a, b, tag, shift, font, live }: { a: Pt; b: Pt; tag: Tag; shift: number; font: number; live?: boolean }) {
+  const du = b.u - a.u, dv = b.v - a.v;
+  // ticks perpendicular to the line at both ends
+  const pu = (-dv / tag.len) * font * 0.45, pv = (du / tag.len) * font * 0.45;
+  const { mu, w, h, main, parts } = tag;
+  const mv = tag.mv + shift;
+  return (
+    <g className={live ? 'm live' : 'm'}>
+      <line x1={a.u} y1={a.v} x2={b.u} y2={b.v} className="m-line" />
+      <line x1={a.u - pu} y1={a.v - pv} x2={a.u + pu} y2={a.v + pv} className="m-line" />
+      <line x1={b.u - pu} y1={b.v - pv} x2={b.u + pu} y2={b.v + pv} className="m-line" />
+      {shift !== 0 && <line x1={mu} y1={tag.mv} x2={mu} y2={mv + (shift > 0 ? -h / 2 : h / 2)} className="m-leader" />}
+      <g transform="scale(1,-1)">
+        <rect x={mu - w / 2} y={-mv - h / 2} width={w} height={h} rx={font * 0.25} className="m-tag" />
+        <text x={mu} y={-mv + (parts ? -font * 0.2 : font * 0.33)} fontSize={font} textAnchor="middle" className="m-len">{main}</text>
+        {parts && <text x={mu} y={-mv + font * 0.85} fontSize={font * 0.78} textAnchor="middle" className="m-parts">{parts}</text>}
+      </g>
+    </g>
   );
 }
 
@@ -310,6 +452,8 @@ export function LayoutTab() {
   const [showFov, setShowFov] = useState(true);
   const [realFov, setRealFov] = useState(false);
   const [showBox, setShowBox] = useState(true);
+  const [measure, setMeasure] = useState(false);
+  const [clearNonce, setClearNonce] = useState(0);
   const [showInfo, setShowInfo] = useState(() => uiMode !== 'cockpit');
   const [fitNonce, setFitNonce] = useState(0);
   const items = useMemo(() => (project ? layoutItems(project) : []), [project, rev]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -336,6 +480,12 @@ export function LayoutTab() {
           </button>
         )}
         {view !== '3d' && <button className="ghost small" onClick={() => setFitNonce((n) => n + 1)}>{t('lay.fit')}</button>}
+        {view !== '3d' && (
+          <button className={`ghost small${measure ? ' on' : ''}`} aria-pressed={measure} onClick={() => setMeasure((m) => !m)} title={t('lay.measureTitle')}>
+            {t('lay.measure')}
+          </button>
+        )}
+        {view !== '3d' && measure && <button className="ghost small" onClick={() => setClearNonce((n) => n + 1)}>{t('lay.measureClear')}</button>}
         <button className={`ghost small${showInfo ? ' on' : ''}`} onClick={() => setShowInfo((v) => !v)}>
           {t(showInfo ? 'lay.hideInfo' : 'lay.showInfo')}
         </button>
@@ -346,7 +496,7 @@ export function LayoutTab() {
           <Scene3D items={drawn} boxes={shownBoxes} selected={selected} realFov={realFov} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
         </Suspense>
       ) : (
-        <Plan items={drawn} boxes={shownBoxes} onOpenBox={openBox} view={view} resetKey={`${project.name}|${view}`} fitNonce={fitNonce} showLabels={showLabels} showFov={showFov} realFov={realFov} selected={selected} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
+        <Plan items={drawn} boxes={shownBoxes} onOpenBox={openBox} measure={measure} clearNonce={clearNonce} view={view} resetKey={`${project.name}|${view}`} fitNonce={fitNonce} showLabels={showLabels} showFov={showFov} realFov={realFov} selected={selected} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
       )}
       {showInfo && (
         <div className="layout-info">
