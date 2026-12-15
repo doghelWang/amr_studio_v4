@@ -533,3 +533,46 @@ export function rebuildPlain(p: Project, inst: Instance): Record<string, unknown
   }
   return { key: inst.key, type: 'ARRAY_E', array_param: toFuncArray(proto.array_param ?? {}), clone_enable: !!proto.clone_enable };
 }
+
+/** The obstacle-avoidance envelope (safetyAbility/safetyRound, variant BOX_ROUND): a box in the vehicle frame (mm, x forward, y left, z up). */
+export interface SafetyBox {
+  /** Function instance id. */
+  id: string;
+  center: { x: number; y: number; z: number };
+  /** Size along x / y / z. */
+  length: number;
+  width: number;
+  height: number;
+  /** boxUsage option key and its library description, when set. */
+  usage?: string;
+  usageDesc?: string;
+}
+
+const SAFETY_ROUND_SLOT = 'safetyAbility/safetyRound';
+/** The model's "unset" integer (INT32_MIN), written by templates that never had the box filled in. */
+const UNSET_INT = -2147483648;
+
+/**
+ * Obstacle-avoidance boxes of the model. A box is left out when any of its six numbers is missing or unset,
+ * or when a size is not positive, so nothing is drawn from placeholder values.
+ */
+export function safetyBoxes(p: Project): SafetyBox[] {
+  const lib = slots(p).find((s) => s.slot === SAFETY_ROUND_SLOT);
+  const out: SafetyBox[] = [];
+  for (const i of instances(p)) {
+    if (i.slot !== SAFETY_ROUND_SLOT) continue;
+    const specs = lib?.variants.find((v) => v.key === i.variant)?.params ?? [];
+    // look keys up case-insensitively: the library spells them boxLength / boxwidth / boxheight
+    const num = (key: string): number | undefined => {
+      const k = Object.keys(i.params).find((x) => x.toLowerCase() === key.toLowerCase());
+      const v = k === undefined ? undefined : Number(i.params[k]);
+      return v === undefined || !Number.isFinite(v) || v === UNSET_INT ? undefined : v;
+    };
+    const [x, y, z, length, width, height] = ['centerX', 'centerY', 'centerZ', 'boxLength', 'boxWidth', 'boxHeight'].map(num);
+    if ([x, y, z, length, width, height].some((v) => v === undefined) || length! <= 0 || width! <= 0 || height! <= 0) continue;
+    const usage = i.params.boxUsage !== undefined && i.params.boxUsage !== '' ? String(i.params.boxUsage) : undefined;
+    const usageDesc = usage ? specs.find((s) => s.key === 'boxUsage')?.options?.find((o) => o.key === usage)?.desc || undefined : undefined;
+    out.push({ id: i.id, center: { x: x!, y: y!, z: z! }, length: length!, width: width!, height: height!, ...(usage ? { usage } : {}), ...(usageDesc ? { usageDesc } : {}) });
+  }
+  return out;
+}

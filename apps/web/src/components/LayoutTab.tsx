@@ -1,6 +1,6 @@
 /** Screen 布局 (layout): top / side / front views from real shapes and poses, lidar fields of view, non-overlapping labels. */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { layoutItems, type LayoutItem } from '@amr/core';
+import { layoutItems, safetyBoxes, type LayoutItem, type SafetyBox } from '@amr/core';
 import { typeLabel, useT } from '../i18n';
 import { idOf, useStore } from '../store';
 
@@ -43,6 +43,14 @@ function outline(it: LayoutItem, view: Exclude<View, '3d'>): { kind: 'rect' | 'c
   // side and front views: the outline seen across, ignoring yaw beyond swapping length and width
   const along = view === 'side' ? (turned ? s.w : s.l) : (turned ? s.l : s.w);
   return { kind: 'rect', cx, cy, a: along, b: s.h, rot: 0 };
+}
+
+/** The obstacle-avoidance box seen in one view: centre and size along the screen's u / v axes. */
+function boxOutline(b: SafetyBox, view: Exclude<View, '3d'>): { cx: number; cy: number; a: number; b: number } {
+  const ax = AXES[view];
+  const { x, y, z } = b.center;
+  const [a, bb] = view === 'top' ? [b.length, b.width] : view === 'side' ? [b.length, b.height] : [b.width, b.height];
+  return { cx: ax.u(x, y, z), cy: ax.v(x, y, z), a, b: bb };
 }
 
 function wedge(cx: number, cy: number, r: number, from: number, to: number): string {
@@ -106,8 +114,8 @@ function placeLabels(items: LayoutItem[], view: Exclude<View, '3d'>, font: numbe
   return out;
 }
 
-function Plan({ items, view, resetKey, fitNonce, showLabels, showFov, realFov, selected, onPick, onOpen }: {
-  items: LayoutItem[]; view: Exclude<View, '3d'>; resetKey: string; fitNonce: number; showLabels: boolean; showFov: boolean; realFov: boolean; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void;
+function Plan({ items, boxes, view, resetKey, fitNonce, showLabels, showFov, realFov, selected, onPick, onOpen, onOpenBox }: {
+  items: LayoutItem[]; boxes: SafetyBox[]; onOpenBox: () => void; view: Exclude<View, '3d'>; resetKey: string; fitNonce: number; showLabels: boolean; showFov: boolean; realFov: boolean; selected: string | null; onPick: (id: string) => void; onOpen: (id: string) => void;
 }) {
   const t = useT();
   const svg = useRef<SVGSVGElement>(null);
@@ -122,10 +130,15 @@ function Plan({ items, view, resetKey, fitNonce, showLabels, showFov, realFov, s
       const ext = o ? (o.r ?? Math.max(o.a ?? 0, o.b ?? 0) / 2) : 20;
       minU = Math.min(minU, cu - ext); maxU = Math.max(maxU, cu + ext); minV = Math.min(minV, cv - ext); maxV = Math.max(maxV, cv + ext);
     }
+    // the obstacle-avoidance box surrounds the vehicle, so it must fit too
+    for (const b of boxes) {
+      const o = boxOutline(b, view);
+      minU = Math.min(minU, o.cx - o.a / 2); maxU = Math.max(maxU, o.cx + o.a / 2); minV = Math.min(minV, o.cy - o.b / 2); maxV = Math.max(maxV, o.cy + o.b / 2);
+    }
     if (!Number.isFinite(minU)) return { x: -500, y: -500, w: 1000, h: 1000 };
     const pad = Math.max(maxU - minU, maxV - minV) * 0.12 + 40;
     return { x: minU - pad, y: -(maxV + pad), w: maxU - minU + 2 * pad, h: maxV - minV + 2 * pad };
-  }, [items, view]);
+  }, [items, boxes, view]);
   const fitBox = fit;
   const [box, setBox] = useState(fit);
   // Reset zoom/pan only when switching model, switching view, or clicking Fit — never during live pose edits
@@ -254,6 +267,19 @@ function Plan({ items, view, resetKey, fitNonce, showLabels, showFov, realFov, s
               </g>
             );
           })}
+          {/* obstacle-avoidance box: dashed outline above the modules so it is never hidden by the chassis */}
+          {boxes.map((b) => {
+            const o = boxOutline(b, view);
+            const tag = `${t('lay.safetyBox')}${b.usageDesc ? ` · ${b.usageDesc}` : ''}`;
+            const dims = `${b.length} × ${b.width} × ${b.height} mm`;
+            return (
+              <g key={b.id} className="safety-box" onDoubleClick={onOpenBox}>
+                <title>{`${tag}\n${dims}\n${t('lay.safetyBoxCentre')} (${b.center.x}, ${b.center.y}, ${b.center.z}) mm`}</title>
+                <rect x={o.cx - o.a / 2} y={o.cy - o.b / 2} width={o.a} height={o.b} />
+                <text x={o.cx - o.a / 2 + font * 0.3} y={-(o.cy + o.b / 2) - font * 0.4} fontSize={font * 0.85} transform="scale(1,-1)">{tag}</text>
+              </g>
+            );
+          })}
           {/* labels last, above every outline */}
           <g className="labels">
             {items.filter((it) => labels.has(idOf(it.module))).map((it) => {
@@ -283,10 +309,14 @@ export function LayoutTab() {
   const [showLabels, setShowLabels] = useState(true);
   const [showFov, setShowFov] = useState(true);
   const [realFov, setRealFov] = useState(false);
+  const [showBox, setShowBox] = useState(true);
   const [showInfo, setShowInfo] = useState(() => uiMode !== 'cockpit');
   const [fitNonce, setFitNonce] = useState(0);
   const items = useMemo(() => (project ? layoutItems(project) : []), [project, rev]); // eslint-disable-line react-hooks/exhaustive-deps
   const drawn = useMemo(() => items.filter((i) => i.placed || i.shape), [items]);
+  const boxes = useMemo(() => (project ? safetyBoxes(project) : []), [project, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownBoxes = useMemo(() => (showBox ? boxes : []), [showBox, boxes]);
+  const openBox = () => select(null, 'functions');
   const unplaced = useMemo(() => items.filter((i) => !i.placed && i.type !== 'chassis'), [items]);
   if (!project) return null;
   const sel = items.find((i) => idOf(i.module) === selected);
@@ -299,6 +329,7 @@ export function LayoutTab() {
         </div>
         <label className="check"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> {t('lay.labels')}</label>
         {view === 'top' && <label className="check"><input type="checkbox" checked={showFov} onChange={(e) => setShowFov(e.target.checked)} /> {t('lay.fov')}</label>}
+        {boxes.length > 0 && <label className="check" title={t('lay.safetyBoxTitle')}><input type="checkbox" checked={showBox} onChange={(e) => setShowBox(e.target.checked)} /> {t('lay.safetyBox')}</label>}
         {(view === 'top' || view === '3d') && showFov && (
           <button className={`ghost small${realFov ? ' on' : ''}`} onClick={() => setRealFov((v) => !v)} title={t('lay.fovScaleTitle')}>
             {t(realFov ? 'lay.fovReal' : 'lay.fovDiagram')}
@@ -312,10 +343,10 @@ export function LayoutTab() {
       </div>
       {drawn.length === 0 ? <p className="empty">{t('lay.none')}</p> : view === '3d' ? (
         <Suspense fallback={<p className="empty">{t('lay.loading3d')}</p>}>
-          <Scene3D items={drawn} selected={selected} realFov={realFov} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
+          <Scene3D items={drawn} boxes={shownBoxes} selected={selected} realFov={realFov} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
         </Suspense>
       ) : (
-        <Plan items={drawn} view={view} resetKey={`${project.name}|${view}`} fitNonce={fitNonce} showLabels={showLabels} showFov={showFov} realFov={realFov} selected={selected} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
+        <Plan items={drawn} boxes={shownBoxes} onOpenBox={openBox} view={view} resetKey={`${project.name}|${view}`} fitNonce={fitNonce} showLabels={showLabels} showFov={showFov} realFov={realFov} selected={selected} onPick={(id) => select(id)} onOpen={(id) => select(id, 'properties')} />
       )}
       {showInfo && (
         <div className="layout-info">
@@ -323,6 +354,12 @@ export function LayoutTab() {
             <p className="legend"><span className="sw fov-full" /> {t('lay.fov')} <span className="sw fov-used" /> {t('lay.used')} <span className="muted">· {t('lay.range')} {t('lay.range90')} / {t('lay.range10')} · {t('lay.noRangeHint')}</span></p>
           )}
           <p className="muted small">{t('lay.centred')}</p>
+          {shownBoxes.map((b) => (
+            <p key={b.id} className="small">
+              <span className="sw safety" /> <b>{t('lay.safetyBox')}</b>{b.usageDesc && <> · {b.usageDesc}</>} · {b.length} × {b.width} × {b.height} mm · {t('lay.safetyBoxCentre')} ({b.center.x}, {b.center.y}, {b.center.z}) mm
+              {' '}<button className="link small" onClick={openBox}>{t('lay.safetyBoxEdit')}</button>
+            </p>
+          ))}
           {sel && (
             <p>
               <b>{t('lay.selected')}:</b> {sel.name} <span className="muted">({typeLabel(t, sel.type)})</span> · {t('lay.pose')} x {Math.round(sel.pose.x)}, y {Math.round(sel.pose.y)}, z {Math.round(sel.pose.z)} mm, yaw {Math.round(sel.pose.yaw)}°

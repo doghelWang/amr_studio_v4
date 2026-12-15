@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { LayoutItem } from '@amr/core';
+import type { LayoutItem, SafetyBox } from '@amr/core';
 import { useT } from '../i18n';
 import { idOf } from '../store';
 
@@ -13,7 +13,9 @@ const css = (name: string, fallback: string) => getComputedStyle(document.docume
  * The same geometry as the plan views, in 3D: vehicle frame x forward, y left, z up (three.js is y-up, so the scene
  * is rotated). Shapes are centred on each module's pose; lidar fields of view are drawn as flat sectors at the sensor.
  */
-export function Scene3D({ items, selected, realFov = false, onPick, onOpen }: { items: LayoutItem[]; selected: string | null; realFov?: boolean; onPick: (id: string) => void; onOpen: (id: string) => void }) {
+const NO_BOXES: SafetyBox[] = [];
+
+export function Scene3D({ items, boxes = NO_BOXES, selected, realFov = false, onPick, onOpen }: { items: LayoutItem[]; boxes?: SafetyBox[]; selected: string | null; realFov?: boolean; onPick: (id: string) => void; onOpen: (id: string) => void }) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -102,6 +104,19 @@ export function Scene3D({ items, selected, realFov = false, onPick, onOpen }: { 
         world.add(sector);
       }
     }
+    // obstacle-avoidance box: a faint volume with dashed edges, not pickable
+    const warn = new THREE.Color(css('--warning', '#a15c00'));
+    for (const b of boxes) {
+      const geom = new THREE.BoxGeometry(b.length, b.width, b.height);
+      const vol = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ color: warn, transparent: true, opacity: 0.06, depthWrite: false }));
+      vol.position.set(b.center.x, b.center.y, b.center.z);
+      world.add(vol);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geom), new THREE.LineDashedMaterial({ color: warn, dashSize: 40, gapSize: 25 }));
+      edges.computeLineDistances();
+      edges.position.copy(vol.position);
+      world.add(edges);
+      extent = Math.max(extent, Math.abs(b.center.x) + b.length / 2, Math.abs(b.center.y) + b.width / 2);
+    }
     const grid = new THREE.GridHelper(extent * 4, 20, muted, muted);
     (grid.material as THREE.Material).opacity = 0.25;
     (grid.material as THREE.Material).transparent = true;
@@ -160,7 +175,7 @@ export function Scene3D({ items, selected, realFov = false, onPick, onOpen }: { 
       painted.current = [];
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selection is applied by the effect below, without a rebuild
-  }, [items, realFov]);
+  }, [items, boxes, realFov]);
   useEffect(() => paint(selected), [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (failed) return <p className="empty">{t('lay.failed3d', { msg: failed })}</p>;
