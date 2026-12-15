@@ -314,8 +314,10 @@ h3.sub { margin: 20px 0 10px; font-size: 15px; }
 .empty-inst { opacity: .7; }
 .instance table { table-layout: fixed; }
 .instance td:first-child { width: 45%; }
+.instance td.nested::before { content: "↳ "; color: var(--muted); }
 .instance td:last-child { width: 90px; }
 .instance td select, .instance td .inline input { max-width: 100%; }
+.instance td .inline input:not(.num) { width: 16em; }
 
 /* ───────── wiring matrix ───────── */
 .matrix { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }

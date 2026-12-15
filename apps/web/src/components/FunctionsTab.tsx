@@ -1,7 +1,7 @@
 /** Screen 功能映射 (functions): add, remove and set function instances from the capability library. */
 import { useMemo, useState } from 'react';
 import {
-  applyOps, checkReference, findModule, instances, modules, nameOf, slots, type Instance, type ParamSpec, type Scalar, type SlotSpec,
+  activeParams, applyOps, checkReference, findModule, instances, modules, nameOf, slots, type Instance, type ParamSpec, type Scalar, type SlotSpec,
 } from '@amr/core';
 import { useT } from '../i18n';
 import { idOf, useStore } from '../store';
@@ -83,7 +83,11 @@ export function FunctionsTab() {
             <h3>{slotId} {s?.desc && <span className="muted small">{s.desc}</span>}</h3>
             {list.map((i) => {
               const v = specOf(s, i);
-              const params = (v?.params ?? []).filter((ps) => !ps.desc.includes(' (when ') || Object.prototype.hasOwnProperty.call(i.params, ps.key));
+              // only what the current choices select, as a tree under the choice each parameter depends on;
+              // anything stored that the choices do not select is still shown, at the end
+              const active = activeParams(v?.params ?? [], i.params);
+              const stray = (v?.params ?? []).filter((ps) => Object.prototype.hasOwnProperty.call(i.params, ps.key) && !active.some((a) => a.spec.key === ps.key));
+              const params = [...active, ...stray.map((spec) => ({ spec, depth: 0 }))];
               return (
                 <div key={i.id} className={`instance${i.empty || i.enabled === false ? ' empty-inst' : ''}`}>
                   <div className="inst-head">
@@ -101,12 +105,20 @@ export function FunctionsTab() {
                   {params.length > 0 && (
                     <table>
                       <tbody>
-                        {params.map((ps) => {
+                        {params.map(({ spec: ps, depth }) => {
                           const value = i.params[ps.key];
+                          const refErr = ps.accepts && value && value !== 'NONE' ? checkReference(project, ps.accepts, String(value)) : null;
                           const target = ps.accepts && typeof value === 'string' ? findModule(project, value) : undefined;
                           return (
-                            <tr key={ps.key} className={ps.accepts && value && value !== 'NONE' && checkReference(project, ps.accepts, String(value)) ? 'bad' : ''}>
-                              <td title={ps.key}>{ps.desc || ps.key}{ps.accepts && <div className="muted small">{t('fn.accepts', { types: ps.accepts.join(', ') })}</div>}</td>
+                            <tr key={ps.key} className={refErr ? 'bad' : ''}>
+                              <td
+                                className={depth ? 'nested' : undefined}
+                                style={depth ? { paddingLeft: `${0.5 + depth * 1.1}em` } : undefined}
+                                title={[ps.key, ps.accepts && t('fn.accepts', { types: ps.accepts.join(', ') })].filter(Boolean).join('\n')}
+                              >
+                                {ps.desc || ps.key}
+                                {refErr && ps.accepts && <div className="muted small">{t('fn.accepts', { types: ps.accepts.join(', ') })}</div>}
+                              </td>
                               <td><ParamEditor spec={ps} value={value} names={ps.accepts ? namesFor(ps) : []} onCommit={(nv) => run({ op: 'setFunction', id: i.id, params: { [ps.key]: nv } })} /></td>
                               <td className="right">{target && <button className="link" onClick={() => select(idOf(target), 'properties')}>{t('ch.open')}</button>}</td>
                             </tr>

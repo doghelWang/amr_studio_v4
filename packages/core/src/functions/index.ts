@@ -51,7 +51,15 @@ export interface ParamSpec {
   accepts?: string[];
   /** For nested choices: the options and the default. */
   options?: { key: string; desc: string }[];
+  /**
+   * When the parameter belongs to a branch of a nested choice: the choices that must be selected for it to
+   * apply. Each entry is one path (all of its conditions hold); the parameter applies when any path holds.
+   * Absent: it always applies.
+   */
+  when?: ParamCondition[][];
 }
+/** One selected option of a nested choice: `key` is the choice name, `value` the option key. */
+export interface ParamCondition { key: string; value: string }
 export interface VariantSpec { key: string; desc: string; params: ParamSpec[]; empty: boolean }
 export interface SlotSpec {
   slot: string; func: string; child: string; desc: string; funcDesc: string;
@@ -60,13 +68,21 @@ export interface SlotSpec {
   variants: VariantSpec[]; repeatable: boolean; instances: number;
 }
 
-function paramsOf(el: AbiElement): ParamSpec[] {
-  const out: ParamSpec[] = [];
+function paramsOf(el: AbiElement, path: ParamCondition[] = [], out: ParamSpec[] = []): ParamSpec[] {
+  // A parameter can sit in several branches (e.g. "func_param" under each application); it is listed once,
+  // with every path that leads to it, so the label stays the library's own description.
+  const add = (ps: ParamSpec): void => {
+    const seen = out.find((o) => o.key === ps.key);
+    if (!seen) { out.push(path.length ? { ...ps, when: [path] } : ps); return; }
+    if (!seen.when) return; // already applies everywhere
+    if (!path.length) delete seen.when;
+    else seen.when.push(path);
+  };
   for (const arr of el.array_attr ?? []) {
     for (const a of arr.attr_params ?? []) {
       const vk = VALUE_KEYS.find((k) => a[k] !== undefined);
       const raw = vk ? a[vk] : undefined;
-      out.push({
+      add({
         key: a.key, desc: a.desc ?? '', type: String(a.type ?? 'STRING_E').replace(/_E$/, '').toLowerCase(), unit: a.unit || undefined,
         default: raw === undefined || typeof raw === 'object' ? undefined : (raw as Scalar),
         accepts: a.fixed_source?.length ? a.fixed_source : undefined,
@@ -75,9 +91,38 @@ function paramsOf(el: AbiElement): ParamSpec[] {
   }
   for (const c of el.combox_attr ?? []) {
     const els = c.custom_combox?.element ?? [];
-    out.push({ key: c.key, desc: c.desc ?? '', type: 'choice', default: c.custom_combox?.default_select || els[0]?.key, options: els.map((e) => ({ key: e.key, desc: e.desc ?? '' })) });
-    for (const e of els) for (const sub of paramsOf(e)) if (!out.some((o) => o.key === sub.key)) out.push({ ...sub, desc: `${sub.desc} (when ${c.key} = ${e.key})` });
+    add({ key: c.key, desc: c.desc ?? '', type: 'choice', default: c.custom_combox?.default_select || els[0]?.key, options: els.map((e) => ({ key: e.key, desc: e.desc ?? '' })) });
+    for (const e of els) paramsOf(e, [...path, { key: c.key, value: e.key }], out);
   }
+  return out;
+}
+
+/**
+ * The parameters of a variant that apply to the given values, with their nesting depth (number of choices
+ * above them on the path that holds). A choice without a value counts as its default option.
+ */
+export function activeParams(params: ParamSpec[], values: Record<string, Scalar | undefined>): { spec: ParamSpec; depth: number }[] {
+  const choice = (k: string): string | undefined => {
+    const v = values[k];
+    return v !== undefined && v !== '' ? String(v) : (params.find((x) => x.key === k)?.default as string | undefined);
+  };
+  // keep only what applies, remembering under which choice each parameter sits
+  const parentOf = new Map<string, string | undefined>();
+  for (const spec of params) {
+    if (!spec.when) { parentOf.set(spec.key, undefined); continue; }
+    const hit = spec.when.find((path) => path.every((c) => choice(c.key) === c.value));
+    if (hit) parentOf.set(spec.key, hit[hit.length - 1].key);
+  }
+  // emit as a tree: each parameter right after the choice it depends on, in library order
+  const out: { spec: ParamSpec; depth: number }[] = [];
+  const emit = (parent: string | undefined, depth: number): void => {
+    for (const spec of params) {
+      if (!parentOf.has(spec.key) || parentOf.get(spec.key) !== parent) continue;
+      out.push({ spec, depth });
+      if (spec.type === 'choice') emit(spec.key, depth + 1);
+    }
+  };
+  emit(undefined, 0);
   return out;
 }
 
